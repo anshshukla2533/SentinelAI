@@ -5,7 +5,8 @@ import { apiRequest } from './api';
 export type AuthUser = {
   id: string;
   email: string;
-  registration_token: string;
+  clerk_user_id?: string | null;
+  default_organization_id?: string | null;
   created_at?: string;
 };
 
@@ -73,11 +74,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfile, clerkUser?.id]);
 
   const logout = useCallback(async () => {
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-    } catch {
-      // Ignore logout errors; Clerk sign-out below is what matters.
-    }
     await signOut();
     setUser(null);
   }, [signOut]);

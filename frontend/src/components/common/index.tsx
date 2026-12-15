@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { ArrowRight, Check, Copy, Download, Gauge, Monitor, Plus, Shield, Sparkles, Terminal, UserPlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { API_BASE_URL } from '../../api';
-import { useAuth } from '../../auth';
 import type { MetricRecord, ServiceSummary } from '../../types';
 
 export function LoadingScreen({ label }: { label: string }) {
@@ -405,11 +404,10 @@ export function LandingFeature({ title, text, onLearnMore }: { title: string; te
 }
 
 export function ProjectKeyFlow() {
-  const { user } = useAuth();
   const [hostname, setHostname] = useState('server-1');
   const [created, setCreated] = useState(false);
   const [copied, setCopied] = useState(false);
-  const apiKey = user?.registration_token ?? 'sk_live_a1b2c3d4';
+  const apiKey = 'Create a machine in Add System to get a key';
 
   const copyKey = async () => {
     await navigator.clipboard.writeText(apiKey);

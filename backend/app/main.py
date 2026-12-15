@@ -5,34 +5,27 @@ from email.message import EmailMessage
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from .auth import (
-    clear_auth_cookie,
-    create_access_token,
     create_machine_api_key,
-    create_registration_token,
     get_db,
     get_agent_machine,
     get_agent_user,
     get_current_user,
     hash_machine_api_key,
-    hash_password,
     serialize_user,
-    set_auth_cookie,
-    verify_password,
 )
-from .core.config import ALLOWED_ORIGINS
+from .core.config import ALLOWED_ORIGINS, validate_config
 from .database import Base, SessionLocal, engine
 from .migrations import upgrade_database
 from .models import AnalysisReport, Incident, LogEntry, Machine, Metric, Organization, Service, User
 from .schemas import (
     AnalysisRequest,
-    AuthResponse,
     MachineCreate,
     MachineCreateResponse,
     MachineRead,
@@ -40,10 +33,10 @@ from .schemas import (
     LogEntryCreate,
     MetricCreate,
     ServiceHealthCreate,
-    UserCreate,
-    UserLogin,
     UserRead,
 )
+
+validate_config()
 
 try:
     upgrade_database()
@@ -635,69 +628,6 @@ def health_check():
         "service": "sentinel-ai-backend",
         "timestamp": datetime.now(timezone.utc),
     }
-
-
-@app.post("/auth/signup", response_model=AuthResponse)
-def signup(payload: UserCreate, response: Response):
-    db = SessionLocal()
-    try:
-        email = payload.email.strip().lower()
-        existing_user = db.query(User).filter(User.email == email).first()
-        if existing_user is not None:
-            raise HTTPException(status_code=409, detail="Email is already registered")
-
-        user = User(
-            email=email,
-            hashed_password=hash_password(payload.password),
-            registration_token=create_registration_token(),
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-
-        ensure_organization_for_user(db, user, f"{user.email}'s organization")
-        db.commit()
-        db.refresh(user)
-
-        access_token = create_access_token(user)
-        set_auth_cookie(response, access_token)
-        return {
-            "access_token": access_token,
-            "token_type": "bearer",
-            "user": serialize_user(user),
-        }
-    finally:
-        db.close()
-
-
-@app.post("/auth/login", response_model=AuthResponse)
-def login(payload: UserLogin, response: Response):
-    db = SessionLocal()
-    try:
-        email = payload.email.strip().lower()
-        user = db.query(User).filter(User.email == email).first()
-        if user is None or not verify_password(payload.password, user.hashed_password):
-            raise HTTPException(status_code=401, detail="Invalid email or password")
-
-        ensure_organization_for_user(db, user, f"{user.email}'s organization")
-        db.commit()
-        db.refresh(user)
-
-        access_token = create_access_token(user)
-        set_auth_cookie(response, access_token)
-        return {
-            "access_token": access_token,
-            "token_type": "bearer",
-            "user": serialize_user(user),
-        }
-    finally:
-        db.close()
-
-
-@app.post("/auth/logout")
-def logout(response: Response):
-    clear_auth_cookie(response)
-    return {"message": "Logged out"}
 
 
 @app.get("/me", response_model=UserRead)
