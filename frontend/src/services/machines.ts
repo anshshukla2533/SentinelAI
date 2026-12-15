@@ -23,6 +23,13 @@ export async function rotateMachineKey(machineId: string, authToken?: string | n
   });
 }
 
+export async function reactivateMachine(machineId: string, authToken?: string | null) {
+  return apiRequest<MachineCreateResponse>(`/machines/${machineId}/reactivate`, {
+    method: 'POST',
+    authToken,
+  });
+}
+
 export async function revokeMachine(machineId: string, authToken?: string | null) {
   return apiRequest<{ message: string; machine_id: string }>(`/machines/${machineId}`, {
     method: 'DELETE',

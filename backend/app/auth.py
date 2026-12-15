@@ -149,10 +149,19 @@ def get_agent_machine(
     if machine is None or machine.status == "revoked":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid machine API key")
 
+    updated = False
     now = datetime.now(timezone.utc)
+    if machine.status == "pending":
+        machine.status = "active"
+        updated = True
+
     last_seen_at = machine.last_seen_at
     if last_seen_at is None or (now - last_seen_at.replace(tzinfo=timezone.utc)).total_seconds() >= 60:
         machine.last_seen_at = now
+        updated = True
+
+    if updated:
         db.commit()
+        db.refresh(machine)
 
     return machine

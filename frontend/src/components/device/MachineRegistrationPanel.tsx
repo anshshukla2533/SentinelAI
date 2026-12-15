@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Copy, Download, Plus, Terminal } from 'lucide-react';
 import { API_BASE_URL } from '../../api';
 import { useAuth } from '../../auth';
-import { createMachine, revokeMachine, rotateMachineKey } from '../../services/machines';
+import { createMachine, reactivateMachine, revokeMachine, rotateMachineKey } from '../../services/machines';
 import type { MachineRecord } from '../../types';
 import { ConfigRow, Field, SuccessBanner } from '../common';
 
@@ -19,10 +19,23 @@ export function MachineRegistrationPanel({ machines = [] }: { machines?: Machine
   const activeApiKey = machineApiKey || 'Create a machine to generate the API key';
   const installCommand = useMemo(() => {
     if (!machineApiKey) {
-      return 'sentinel-agent.exe install --server https://api.sentinelai.com --api-key <generated-key> --hostname server-1';
+      return 'Create a machine to generate the install command.';
     }
-    return `sentinel-agent.exe install --server ${API_BASE_URL} --api-key ${machineApiKey} --hostname ${hostname}`;
-  }, [hostname, machineApiKey]);
+    const serviceName = hostname || name;
+    const bashEnv = `SENTINEL_API_BASE_URL=${API_BASE_URL} SENTINEL_MACHINE_CODE=${machineApiKey} SENTINEL_SERVICE_NAME=${serviceName}`;
+    const psEnv = `$env:SENTINEL_API_BASE_URL="${API_BASE_URL}"; $env:SENTINEL_MACHINE_CODE="${machineApiKey}"; $env:SENTINEL_SERVICE_NAME="${serviceName}"`;
+    return [
+      '# Linux / macOS',
+      `${bashEnv} python agent.py`,
+      '',
+      '# Windows (PowerShell)',
+      psEnv,
+      'python agent.py',
+      '',
+      '# Optional installer (Linux / macOS)',
+      `SENTINEL_API_BASE_URL=${API_BASE_URL} SENTINEL_AGENT_TOKEN=${machineApiKey} SENTINEL_SERVICE_NAME=${serviceName} bash install-agent.sh`,
+    ].join('\n');
+  }, [hostname, machineApiKey, name]);
 
   const copyCommand = async () => {
     await navigator.clipboard.writeText(installCommand);
@@ -79,6 +92,20 @@ export function MachineRegistrationPanel({ machines = [] }: { machines?: Machine
     }
   };
 
+  const handleReactivate = async (machine: MachineRecord) => {
+    if (!window.confirm(`Reactivate ${machine.name}? A new machine code will be issued and the old code becomes invalid.`)) {
+      return;
+    }
+    try {
+      const token = await getToken();
+      const response = await reactivateMachine(machine.id, token);
+      setCreatedMachine(response.machine);
+      setMachineApiKey(response.machine_api_key);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : 'Failed to reactivate machine');
+    }
+  };
+
   const handleRevoke = async (machine: MachineRecord) => {
     try {
       const token = await getToken();
@@ -116,18 +143,18 @@ export function MachineRegistrationPanel({ machines = [] }: { machines?: Machine
           {copied ? 'Copied' : 'Copy install command'}
         </button>
         <a
-          href={`${API_BASE_URL}/downloads/agent/sentinel-agent.exe`}
+          href={`${API_BASE_URL}/downloads/agent/agent.py`}
           className="inline-flex h-12 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-5 text-sm font-semibold text-white transition hover:bg-white/10"
         >
           <Download className="h-4 w-4" />
-          Download agent SDK
+          Download agent.py
         </a>
         <a
           href={`${API_BASE_URL}/install-agent.sh`}
           className="inline-flex h-12 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-5 text-sm font-semibold text-white transition hover:bg-white/10"
         >
           <Terminal className="h-4 w-4" />
-          Installer script
+          Installer script (Linux/macOS)
         </a>
       </div>
 
@@ -160,7 +187,8 @@ export function MachineRegistrationPanel({ machines = [] }: { machines?: Machine
 
         <div className="rounded-[1.3rem] border border-white/10 bg-[#0b1224] p-4">
           <div className="text-xs uppercase tracking-[0.25em] text-white/45">Command</div>
-          <code className="mt-3 block rounded-2xl border border-white/10 bg-black/20 p-4 text-xs leading-6 text-cyan-100">{installCommand}</code>
+          <code className="mt-3 block whitespace-pre-wrap break-all rounded-2xl border border-white/10 bg-black/20 p-4 text-xs leading-6 text-cyan-100">{installCommand}</code>
+          <p className="mt-3 text-xs text-white/45">The optional Windows executable can be built with scripts/build-agent-exe.ps1.</p>
         </div>
       </div>
 
@@ -178,8 +206,14 @@ export function MachineRegistrationPanel({ machines = [] }: { machines?: Machine
                   <div>{machine.status}</div>
                   <div className="font-mono text-xs text-white/45">{machine.key_prefix}</div>
                   <div className="mt-2 flex gap-2">
-                    <button type="button" onClick={() => void handleReissue(machine)} className="text-xs text-cyan-200 hover:text-cyan-100">Reissue</button>
-                    {machine.status !== 'revoked' ? <button type="button" onClick={() => void handleRevoke(machine)} className="text-xs text-red-200 hover:text-red-100">Revoke</button> : null}
+                    {machine.status !== 'revoked' ? (
+                      <>
+                        <button type="button" onClick={() => void handleReissue(machine)} className="text-xs text-cyan-200 hover:text-cyan-100">Reissue</button>
+                        <button type="button" onClick={() => void handleRevoke(machine)} className="text-xs text-red-200 hover:text-red-100">Revoke</button>
+                      </>
+                    ) : (
+                      <button type="button" onClick={() => void handleReactivate(machine)} className="text-xs text-emerald-200 hover:text-emerald-100">Reactivate (new key)</button>
+                    )}
                   </div>
                 </div>
               </div>

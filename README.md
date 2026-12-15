@@ -110,8 +110,10 @@ docker compose up -d
 Copy `backend/.env.example` to `backend/.env` and set:
 
 ```
-DATABASE_URL=postgresql://sentinel:sentinel@127.0.0.1:5432/sentinel
+DATABASE_URL=postgresql://sentinel:sentinel@127.0.0.1:5433/sentinel
 ```
+
+The compose file maps host port `5433` because a local PostgreSQL often uses `5432`. If port 5432 is free, you can change the mapping in `docker-compose.yml` and the URL. Also set `SENTINEL_CLERK_ISSUER` (and optionally `SENTINEL_CLERK_JWKS_URL`) from your Clerk dashboard.
 
 SQLite still works for local development if you leave `DATABASE_URL` unset (`sentinel.db` in the backend folder).
 
@@ -134,22 +136,23 @@ npm install
 npm run dev
 ```
 
-Open the Vite URL (usually `http://127.0.0.1:5173`), create an account, then copy the agent install command from **Add a machine**.
+Add `VITE_CLERK_PUBLISHABLE_KEY` to `frontend/.env.local` from your Clerk dashboard. Open `http://127.0.0.1:3000`, sign in with Clerk, then copy the agent install command from **Add System**.
 
 ### 4. Run the agent
 
 ```bash
 cd agent
 pip install -r requirements.txt
-# Use the registration token from your dashboard account
+# Use the machine code from Add System in the dashboard
+# Windows (cmd):
 set SENTINEL_API_BASE_URL=http://127.0.0.1:8000
-set SENTINEL_AGENT_TOKEN=your-registration-token
-set SENTINEL_WATCH_PROCESSES=nginx,postgres
-set SENTINEL_WATCH_CONTAINERS=all
+set SENTINEL_MACHINE_CODE=your-machine-code
+set SENTINEL_SERVICE_NAME=my-server
+python agent.py --check
 python agent.py
 ```
 
-On macOS/Linux, export those same variables instead of `set`.
+On Windows PowerShell use `$env:SENTINEL_MACHINE_CODE="your-machine-code"`; on macOS/Linux use `export` instead of `set`. Reissue the machine code for an active machine if it is lost. Revoked machines must be reactivated explicitly and get a new code.
 
 `SENTINEL_WATCH_PROCESSES` is a comma-separated list of process names.  
 `SENTINEL_WATCH_CONTAINERS=all` reports Docker container health when the Docker CLI is installed; you can also list specific container names.

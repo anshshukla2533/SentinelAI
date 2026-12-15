@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from .auth import (
@@ -405,25 +405,17 @@ def get_service_by_identity(
     db: Session,
     user: User,
     service_name: str,
-    hostname: str | None,
-    machine: Machine | None = None,
+    machine: Machine,
 ):
-    if machine is not None:
-        query = db.query(Service).filter(
+    return (
+        db.query(Service)
+        .filter(
             Service.organization_id == machine.organization_id,
             Service.machine_id == machine.id,
             Service.name == service_name,
         )
-    else:
-        query = db.query(Service).filter(
-            tenant_clause(Service, user),
-            Service.name == service_name,
-        )
-    if hostname is None:
-        query = query.filter(Service.hostname.is_(None))
-    else:
-        query = query.filter(Service.hostname == hostname)
-    return query.first()
+        .first()
+    )
 
 
 def touch_service(service: Service, hostname: str | None, process_name: str | None = None):
@@ -443,12 +435,15 @@ def upsert_service_for_write(
     process_name: str | None = None,
     machine: Machine | None = None,
 ):
-    service = get_service_by_identity(db, user, service_name, hostname, machine=machine)
+    if machine is None:
+        raise ValueError("machine is required to upsert a service")
+
+    service = get_service_by_identity(db, user, service_name, machine)
     if service is None:
         service = Service(
             user_id=user.id,
-            organization_id=machine.organization_id if machine is not None else tenant_organization_id(user),
-            machine_id=machine.id if machine is not None else None,
+            organization_id=machine.organization_id,
+            machine_id=machine.id,
             name=service_name,
             hostname=hostname,
             process_name=process_name,
@@ -462,9 +457,8 @@ def upsert_service_for_write(
             service.process_name = process_name
         if hostname is not None:
             service.hostname = hostname
-        if machine is not None:
-            service.machine_id = machine.id
-        service.organization_id = machine.organization_id if machine is not None else tenant_organization_id(user)
+        service.user_id = user.id
+        service.organization_id = machine.organization_id
     touch_service(service, hostname, process_name)
     return service
 
@@ -740,9 +734,51 @@ def rotate_machine_key(
         if machine is None:
             raise HTTPException(status_code=404, detail="Machine not found")
 
+        if machine.status == "revoked":
+            raise HTTPException(
+                status_code=409,
+                detail="Machine is revoked. Reactivate it before issuing a new key.",
+            )
+
         new_machine_api_key = create_machine_api_key()
         machine.api_key_hash = hash_machine_api_key(new_machine_api_key)
         machine.key_prefix = new_machine_api_key[:19]
+        db.commit()
+        db.refresh(machine)
+
+        return {
+            "machine": serialize_machine(machine),
+            "machine_api_key": new_machine_api_key,
+        }
+    finally:
+        db.close()
+
+
+@app.post("/machines/{machine_id}/reactivate", response_model=MachineCreateResponse)
+def reactivate_machine(
+    machine_id: UUID,
+    current_user: User = Depends(get_current_user),
+):
+    db = SessionLocal()
+    try:
+        machine = (
+            db.query(Machine)
+            .filter(
+                Machine.id == machine_id,
+                tenant_clause(Machine, current_user),
+            )
+            .first()
+        )
+        if machine is None:
+            raise HTTPException(status_code=404, detail="Machine not found")
+
+        if machine.status != "revoked":
+            raise HTTPException(status_code=409, detail="Machine is not revoked")
+
+        new_machine_api_key = create_machine_api_key()
+        machine.api_key_hash = hash_machine_api_key(new_machine_api_key)
+        machine.key_prefix = new_machine_api_key[:19]
+        machine.status = "pending"
         db.commit()
         db.refresh(machine)
 
@@ -870,47 +906,60 @@ def get_services(
 ):
     db = SessionLocal()
     try:
-        machine = machine_for_org(db, current_user, machine_id)
-        services = (
-            db.query(Service)
-            .filter(tenant_clause(Service, current_user))
-            .order_by(Service.last_seen_at.desc(), Service.created_at.desc())
-            .all()
-        )
-        if machine is not None:
-            services = [service for service in services if service.machine_id == machine.id]
+        machine_filter = machine_for_org(db, current_user, machine_id)
 
-        summaries = []
-        for service in services:
-            latest_metric_query = db.query(Metric).filter(
+        latest_metric_id = (
+            db.query(Metric.id)
+            .filter(
                 tenant_clause(Metric, current_user),
-                Metric.service_name == service.name,
+                Metric.machine_id == Service.machine_id,
+                Metric.service_name == Service.name,
             )
-            if service.hostname is None:
-                latest_metric_query = latest_metric_query.filter(Metric.hostname.is_(None))
-            else:
-                latest_metric_query = latest_metric_query.filter(Metric.hostname == service.hostname)
+            .order_by(Metric.created_at.desc(), Metric.id.desc())
+            .limit(1)
+            .correlate(Service)
+            .scalar_subquery()
+        )
 
-            latest_metric = latest_metric_query.order_by(Metric.created_at.desc()).first()
-            open_incidents_count = (
-                db.query(Incident)
-                .filter(
-                    tenant_clause(Incident, current_user),
-                    Incident.service_id == service.id,
-                    Incident.status.in_(["open", "investigating"]),
-                )
-                .count()
+        incident_counts = (
+            db.query(
+                Incident.service_id.label("service_id"),
+                func.count(Incident.id).label("open_count"),
             )
-            summaries.append(
-                serialize_service_summary(
-                    service,
-                    latest_metric,
-                    open_incidents_count,
-                    db.query(Machine).filter(Machine.id == service.machine_id).first(),
-                )
+            .filter(
+                tenant_clause(Incident, current_user),
+                Incident.service_id.is_not(None),
+                Incident.status.in_(["open", "investigating"]),
             )
+            .group_by(Incident.service_id)
+            .subquery()
+        )
 
-        return summaries
+        query = (
+            db.query(Service, Machine, Metric, func.coalesce(incident_counts.c.open_count, 0))
+            .outerjoin(Machine, Machine.id == Service.machine_id)
+            .outerjoin(Metric, Metric.id == latest_metric_id)
+            .outerjoin(incident_counts, incident_counts.c.service_id == Service.id)
+            .filter(tenant_clause(Service, current_user))
+        )
+        if machine_filter is not None:
+            query = query.filter(Service.machine_id == machine_filter.id)
+
+        rows = query.order_by(
+            Service.last_seen_at.desc(),
+            Service.created_at.desc(),
+            Service.id.desc(),
+        ).all()
+
+        return [
+            serialize_service_summary(
+                service,
+                latest_metric,
+                int(open_count or 0),
+                machine_row,
+            )
+            for service, machine_row, latest_metric, open_count in rows
+        ]
     finally:
         db.close()
 
@@ -1259,8 +1308,7 @@ def run_analysis(
                 db,
                 agent_user,
                 request.service_name,
-                request.hostname,
-                machine=agent_machine,
+                agent_machine,
             )
 
             if service is None:
