@@ -1,54 +1,58 @@
-import os
+import logging
 import smtplib
+import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
-from sqlalchemy import and_, or_
+from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import Session
 
 from .auth import (
-    clear_auth_cookie,
-    create_access_token,
     create_machine_api_key,
-    create_registration_token,
     get_db,
     get_agent_machine,
     get_agent_user,
     get_current_user,
     hash_machine_api_key,
-    hash_password,
     serialize_user,
-    set_auth_cookie,
-    verify_password,
 )
-from .core.config import ALLOWED_ORIGINS
+from .core.config import ALLOWED_ORIGINS, CLEANUP_ON_STARTUP, LOG_LEVEL, get_smtp_settings, validate_config
 from .database import Base, SessionLocal, engine
 from .migrations import upgrade_database
 from .models import AnalysisReport, Incident, LogEntry, Machine, Metric, Organization, Service, User
+from .schemas.log import LOG_LEVELS
 from .schemas import (
     AnalysisRequest,
-    AuthResponse,
     MachineCreate,
     MachineCreateResponse,
     MachineRead,
     IncidentStatusUpdate,
     LogEntryCreate,
     MetricCreate,
+    OrganizationUpdate,
     ServiceHealthCreate,
-    UserCreate,
-    UserLogin,
     UserRead,
 )
+
+validate_config()
 
 try:
     upgrade_database()
 except ModuleNotFoundError:
     Base.metadata.create_all(bind=engine)
+
+logging.basicConfig(
+    level=getattr(logging, LOG_LEVEL, logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("sentinel")
+logger.setLevel(getattr(logging, LOG_LEVEL, logging.INFO))
+logger.disabled = False
 
 app = FastAPI(title="SentinelAI")
 app.add_middleware(
@@ -59,8 +63,45 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    request_id = uuid4().hex[:12]
+    started = time.perf_counter()
+    response = await call_next(request)
+    duration_ms = (time.perf_counter() - started) * 1000
+    response.headers["X-Request-ID"] = request_id
+    logger.info(
+        "request id=%s method=%s path=%s status=%s duration_ms=%.1f",
+        request_id,
+        request.method,
+        request.url.path,
+        response.status_code,
+        duration_ms,
+    )
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error method=%s path=%s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
+@app.on_event("startup")
+def run_startup_cleanup():
+    if not CLEANUP_ON_STARTUP:
+        return
+    from .maintenance import run_cleanup
+
+    try:
+        run_cleanup()
+    except Exception:
+        logger.exception("Startup cleanup failed")
+
+
 INCIDENT_STATUSES = {"open", "investigating", "resolved"}
-LOG_LEVELS = {"debug", "info", "warning", "error", "critical"}
+INCIDENT_SEVERITIES = {"critical", "warning", "info"}
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DOWNLOADABLE_AGENT_FILES = {
     "agent.py": PROJECT_ROOT / "agent" / "agent.py",
@@ -364,15 +405,11 @@ def send_report_email(report: AnalysisReport):
     if not report.notification_target or report.risk_level == "healthy":
         return None
 
-    smtp_host = os.getenv("SENTINEL_SMTP_HOST")
-    smtp_port = int(os.getenv("SENTINEL_SMTP_PORT", "587"))
-    smtp_user = os.getenv("SENTINEL_SMTP_USER")
-    smtp_password = os.getenv("SENTINEL_SMTP_PASSWORD")
-    smtp_from = os.getenv("SENTINEL_SMTP_FROM", smtp_user or "alerts@sentinel-ai.local")
-    use_tls = os.getenv("SENTINEL_SMTP_TLS", "true").lower() != "false"
-
-    if not smtp_host:
+    smtp = get_smtp_settings()
+    if smtp is None:
         return "SMTP is not configured"
+    if not smtp["host"] or not (1 <= smtp["port"] <= 65535) or smtp["timeout"] <= 0:
+        return "SMTP is not configured correctly"
 
     subject = f"SentinelAI {report.risk_level.upper()} risk: {report.service_name}"
     body = "\n".join(
@@ -389,48 +426,57 @@ def send_report_email(report: AnalysisReport):
 
     message = EmailMessage()
     message["Subject"] = subject
-    message["From"] = smtp_from
+    message["From"] = smtp["from"]
     message["To"] = report.notification_target
     message.set_content(body)
 
     try:
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as smtp:
-            if use_tls:
-                smtp.starttls()
+        with smtplib.SMTP(smtp["host"], smtp["port"], timeout=smtp["timeout"]) as client:
+            if smtp["use_tls"]:
+                client.starttls()
 
-            if smtp_user and smtp_password:
-                smtp.login(smtp_user, smtp_password)
+            if smtp["user"] and smtp["password"]:
+                client.login(smtp["user"], smtp["password"])
 
-            smtp.send_message(message)
+            client.send_message(message)
     except Exception as error:
         return str(error)
 
     return None
 
 
+def send_report_email_background(report_id: int):
+    db = SessionLocal()
+    try:
+        report = db.query(AnalysisReport).filter(AnalysisReport.id == report_id).first()
+        if report is None:
+            return
+        error = send_report_email(report)
+        report.notification_sent = 0 if error else 1
+        report.notification_error = error
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Report email task failed report_id=%s", report_id)
+    finally:
+        db.close()
+
+
 def get_service_by_identity(
     db: Session,
     user: User,
     service_name: str,
-    hostname: str | None,
-    machine: Machine | None = None,
+    machine: Machine,
 ):
-    if machine is not None:
-        query = db.query(Service).filter(
+    return (
+        db.query(Service)
+        .filter(
             Service.organization_id == machine.organization_id,
             Service.machine_id == machine.id,
             Service.name == service_name,
         )
-    else:
-        query = db.query(Service).filter(
-            tenant_clause(Service, user),
-            Service.name == service_name,
-        )
-    if hostname is None:
-        query = query.filter(Service.hostname.is_(None))
-    else:
-        query = query.filter(Service.hostname == hostname)
-    return query.first()
+        .first()
+    )
 
 
 def touch_service(service: Service, hostname: str | None, process_name: str | None = None):
@@ -450,12 +496,15 @@ def upsert_service_for_write(
     process_name: str | None = None,
     machine: Machine | None = None,
 ):
-    service = get_service_by_identity(db, user, service_name, hostname, machine=machine)
+    if machine is None:
+        raise ValueError("machine is required to upsert a service")
+
+    service = get_service_by_identity(db, user, service_name, machine)
     if service is None:
         service = Service(
             user_id=user.id,
-            organization_id=machine.organization_id if machine is not None else tenant_organization_id(user),
-            machine_id=machine.id if machine is not None else None,
+            organization_id=machine.organization_id,
+            machine_id=machine.id,
             name=service_name,
             hostname=hostname,
             process_name=process_name,
@@ -469,11 +518,29 @@ def upsert_service_for_write(
             service.process_name = process_name
         if hostname is not None:
             service.hostname = hostname
-        if machine is not None:
-            service.machine_id = machine.id
-        service.organization_id = machine.organization_id if machine is not None else tenant_organization_id(user)
+        service.user_id = user.id
+        service.organization_id = machine.organization_id
     touch_service(service, hostname, process_name)
     return service
+
+
+def resolve_open_incidents(db: Session, service: Service):
+    resolved_at = datetime.now(timezone.utc)
+    incidents = (
+        db.query(Incident)
+        .filter(
+            Incident.user_id == service.user_id,
+            Incident.organization_id == service.organization_id,
+            Incident.machine_id == service.machine_id,
+            Incident.service_id == service.id,
+            Incident.status.in_(["open", "investigating"]),
+        )
+        .all()
+    )
+    for incident in incidents:
+        incident.status = "resolved"
+        incident.resolved_at = resolved_at
+    return incidents
 
 
 def create_incident_if_needed(db: Session, service: Service, status: str):
@@ -637,67 +704,16 @@ def health_check():
     }
 
 
-@app.post("/auth/signup", response_model=AuthResponse)
-def signup(payload: UserCreate, response: Response):
-    db = SessionLocal()
+@app.get("/ready")
+def readiness_check():
     try:
-        email = payload.email.strip().lower()
-        existing_user = db.query(User).filter(User.email == email).first()
-        if existing_user is not None:
-            raise HTTPException(status_code=409, detail="Email is already registered")
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        logger.exception("Readiness check failed")
+        raise HTTPException(status_code=503, detail="Database unavailable")
 
-        user = User(
-            email=email,
-            hashed_password=hash_password(payload.password),
-            registration_token=create_registration_token(),
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-
-        ensure_organization_for_user(db, user, f"{user.email}'s organization")
-        db.commit()
-        db.refresh(user)
-
-        access_token = create_access_token(user)
-        set_auth_cookie(response, access_token)
-        return {
-            "access_token": access_token,
-            "token_type": "bearer",
-            "user": serialize_user(user),
-        }
-    finally:
-        db.close()
-
-
-@app.post("/auth/login", response_model=AuthResponse)
-def login(payload: UserLogin, response: Response):
-    db = SessionLocal()
-    try:
-        email = payload.email.strip().lower()
-        user = db.query(User).filter(User.email == email).first()
-        if user is None or not verify_password(payload.password, user.hashed_password):
-            raise HTTPException(status_code=401, detail="Invalid email or password")
-
-        ensure_organization_for_user(db, user, f"{user.email}'s organization")
-        db.commit()
-        db.refresh(user)
-
-        access_token = create_access_token(user)
-        set_auth_cookie(response, access_token)
-        return {
-            "access_token": access_token,
-            "token_type": "bearer",
-            "user": serialize_user(user),
-        }
-    finally:
-        db.close()
-
-
-@app.post("/auth/logout")
-def logout(response: Response):
-    clear_auth_cookie(response)
-    return {"message": "Logged out"}
+    return {"status": "ready", "service": "sentinel-ai-backend"}
 
 
 @app.get("/me", response_model=UserRead)
@@ -711,6 +727,34 @@ def get_current_organization(current_user: User = Depends(get_current_user)):
     try:
         organization = ensure_organization_for_user(db, current_user)
         db.commit()
+        return serialize_organization(organization)
+    finally:
+        db.close()
+
+
+@app.patch("/organizations/current")
+def update_current_organization(
+    payload: OrganizationUpdate,
+    current_user: User = Depends(get_current_user),
+):
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Organization name cannot be empty")
+
+    db = SessionLocal()
+    try:
+        organization = ensure_organization_for_user(db, current_user)
+        # Only the organization owner may change organization settings.
+        # All current organizations are personal (owner id is user_<user id>).
+        if organization.id != f"user_{current_user.id}":
+            raise HTTPException(
+                status_code=403,
+                detail="Only organization owners or admins can rename the organization",
+            )
+
+        organization.name = name
+        db.commit()
+        db.refresh(organization)
         return serialize_organization(organization)
     finally:
         db.close()
@@ -735,13 +779,19 @@ def verify_agent_machine(
 
 
 @app.get("/machines")
-def get_machines(current_user: User = Depends(get_current_user)):
+def get_machines(
+    current_user: User = Depends(get_current_user),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
     db = SessionLocal()
     try:
         machines = (
             db.query(Machine)
             .filter(tenant_clause(Machine, current_user))
-            .order_by(Machine.created_at.desc())
+            .order_by(Machine.created_at.desc(), Machine.id.desc())
+            .offset(offset)
+            .limit(limit)
             .all()
         )
         return [serialize_machine(machine) for machine in machines]
@@ -810,9 +860,51 @@ def rotate_machine_key(
         if machine is None:
             raise HTTPException(status_code=404, detail="Machine not found")
 
+        if machine.status == "revoked":
+            raise HTTPException(
+                status_code=409,
+                detail="Machine is revoked. Reactivate it before issuing a new key.",
+            )
+
         new_machine_api_key = create_machine_api_key()
         machine.api_key_hash = hash_machine_api_key(new_machine_api_key)
         machine.key_prefix = new_machine_api_key[:19]
+        db.commit()
+        db.refresh(machine)
+
+        return {
+            "machine": serialize_machine(machine),
+            "machine_api_key": new_machine_api_key,
+        }
+    finally:
+        db.close()
+
+
+@app.post("/machines/{machine_id}/reactivate", response_model=MachineCreateResponse)
+def reactivate_machine(
+    machine_id: UUID,
+    current_user: User = Depends(get_current_user),
+):
+    db = SessionLocal()
+    try:
+        machine = (
+            db.query(Machine)
+            .filter(
+                Machine.id == machine_id,
+                tenant_clause(Machine, current_user),
+            )
+            .first()
+        )
+        if machine is None:
+            raise HTTPException(status_code=404, detail="Machine not found")
+
+        if machine.status != "revoked":
+            raise HTTPException(status_code=409, detail="Machine is not revoked")
+
+        new_machine_api_key = create_machine_api_key()
+        machine.api_key_hash = hash_machine_api_key(new_machine_api_key)
+        machine.key_prefix = new_machine_api_key[:19]
+        machine.status = "pending"
         db.commit()
         db.refresh(machine)
 
@@ -855,7 +947,8 @@ def get_metrics(
     service_name: str | None = None,
     hostname: str | None = None,
     machine_id: UUID | None = None,
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     db = SessionLocal()
     try:
@@ -877,9 +970,12 @@ def get_metrics(
         if machine is not None:
             query = query.filter(Metric.machine_id == machine.id)
 
-        bounded_limit = min(max(limit, 1), 500)
-
-        rows = query.order_by(Metric.created_at.desc()).limit(bounded_limit).all()
+        rows = (
+            query.order_by(Metric.created_at.desc(), Metric.id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
         return [
             {
                 **serialize_metric(metric),
@@ -937,50 +1033,65 @@ def create_metric(
 def get_services(
     current_user: User = Depends(get_current_user),
     machine_id: UUID | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     db = SessionLocal()
     try:
-        machine = machine_for_org(db, current_user, machine_id)
-        services = (
-            db.query(Service)
-            .filter(tenant_clause(Service, current_user))
-            .order_by(Service.last_seen_at.desc(), Service.created_at.desc())
-            .all()
-        )
-        if machine is not None:
-            services = [service for service in services if service.machine_id == machine.id]
+        machine_filter = machine_for_org(db, current_user, machine_id)
 
-        summaries = []
-        for service in services:
-            latest_metric_query = db.query(Metric).filter(
+        latest_metric_id = (
+            db.query(Metric.id)
+            .filter(
                 tenant_clause(Metric, current_user),
-                Metric.service_name == service.name,
+                Metric.machine_id == Service.machine_id,
+                Metric.service_name == Service.name,
             )
-            if service.hostname is None:
-                latest_metric_query = latest_metric_query.filter(Metric.hostname.is_(None))
-            else:
-                latest_metric_query = latest_metric_query.filter(Metric.hostname == service.hostname)
+            .order_by(Metric.created_at.desc(), Metric.id.desc())
+            .limit(1)
+            .correlate(Service)
+            .scalar_subquery()
+        )
 
-            latest_metric = latest_metric_query.order_by(Metric.created_at.desc()).first()
-            open_incidents_count = (
-                db.query(Incident)
-                .filter(
-                    tenant_clause(Incident, current_user),
-                    Incident.service_id == service.id,
-                    Incident.status.in_(["open", "investigating"]),
-                )
-                .count()
+        incident_counts = (
+            db.query(
+                Incident.service_id.label("service_id"),
+                func.count(Incident.id).label("open_count"),
             )
-            summaries.append(
-                serialize_service_summary(
-                    service,
-                    latest_metric,
-                    open_incidents_count,
-                    db.query(Machine).filter(Machine.id == service.machine_id).first(),
-                )
+            .filter(
+                tenant_clause(Incident, current_user),
+                Incident.service_id.is_not(None),
+                Incident.status.in_(["open", "investigating"]),
             )
+            .group_by(Incident.service_id)
+            .subquery()
+        )
 
-        return summaries
+        query = (
+            db.query(Service, Machine, Metric, func.coalesce(incident_counts.c.open_count, 0))
+            .outerjoin(Machine, Machine.id == Service.machine_id)
+            .outerjoin(Metric, Metric.id == latest_metric_id)
+            .outerjoin(incident_counts, incident_counts.c.service_id == Service.id)
+            .filter(tenant_clause(Service, current_user))
+        )
+        if machine_filter is not None:
+            query = query.filter(Service.machine_id == machine_filter.id)
+
+        rows = query.order_by(
+            Service.last_seen_at.desc(),
+            Service.created_at.desc(),
+            Service.id.desc(),
+        ).offset(offset).limit(limit).all()
+
+        return [
+            serialize_service_summary(
+                service,
+                latest_metric,
+                int(open_count or 0),
+                machine_row,
+            )
+            for service, machine_row, latest_metric, open_count in rows
+        ]
     finally:
         db.close()
 
@@ -1005,6 +1116,9 @@ def report_service_health(
         )
 
         db.flush()
+        resolved_incidents = []
+        if status_value == "healthy":
+            resolved_incidents = resolve_open_incidents(db, service)
         incident = create_incident_if_needed(db, service, status_value)
         db.commit()
         db.refresh(service)
@@ -1018,6 +1132,8 @@ def report_service_health(
         if incident:
             db.refresh(incident)
             response["incident_id"] = incident.id
+        if resolved_incidents:
+            response["resolved_incident_ids"] = [item.id for item in resolved_incidents]
 
         return response
     finally:
@@ -1029,9 +1145,24 @@ def get_incidents(
     current_user: User = Depends(get_current_user),
     status: str | None = None,
     severity: str | None = None,
+    machine_id: UUID | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
+    if status and status not in INCIDENT_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Status must be one of: {', '.join(sorted(INCIDENT_STATUSES))}",
+        )
+    if severity and severity not in INCIDENT_SEVERITIES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Severity must be one of: {', '.join(sorted(INCIDENT_SEVERITIES))}",
+        )
+
     db = SessionLocal()
     try:
+        machine = machine_for_org(db, current_user, machine_id)
         query = db.query(Incident).filter(tenant_clause(Incident, current_user))
 
         if status:
@@ -1039,8 +1170,15 @@ def get_incidents(
 
         if severity:
             query = query.filter(Incident.severity == severity)
+        if machine is not None:
+            query = query.filter(Incident.machine_id == machine.id)
 
-        return query.order_by(Incident.created_at.desc()).all()
+        return (
+            query.order_by(Incident.created_at.desc(), Incident.id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
     finally:
         db.close()
 
@@ -1147,10 +1285,12 @@ def get_logs(
     current_user: User = Depends(get_current_user),
     service_name: str | None = None,
     hostname: str | None = None,
+    level: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
     machine_id: UUID | None = None,
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     db = SessionLocal()
     try:
@@ -1170,6 +1310,15 @@ def get_logs(
         if hostname:
             query = query.filter(LogEntry.hostname == hostname)
 
+        if level:
+            normalized_level = level.strip().lower()
+            if normalized_level not in LOG_LEVELS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Level must be one of: {', '.join(sorted(LOG_LEVELS))}",
+                )
+            query = query.filter(LogEntry.level == normalized_level)
+
         if since:
             query = query.filter(LogEntry.created_at >= since)
 
@@ -1178,9 +1327,12 @@ def get_logs(
         if machine is not None:
             query = query.filter(LogEntry.machine_id == machine.id)
 
-        bounded_limit = min(max(limit, 1), 500)
-
-        rows = query.order_by(LogEntry.created_at.desc()).limit(bounded_limit).all()
+        rows = (
+            query.order_by(LogEntry.created_at.desc(), LogEntry.id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
         return [
             {
                 "id": log.id,
@@ -1240,18 +1392,26 @@ def create_log(
 def get_reports(
     current_user: User = Depends(get_current_user),
     service_name: str | None = None,
-    limit: int = 100,
+    machine_id: UUID | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     db = SessionLocal()
     try:
+        machine = machine_for_org(db, current_user, machine_id)
         query = db.query(AnalysisReport).filter(tenant_clause(AnalysisReport, current_user))
 
         if service_name:
             query = query.filter(AnalysisReport.service_name == service_name)
+        if machine is not None:
+            query = query.filter(AnalysisReport.machine_id == machine.id)
 
-        bounded_limit = min(max(limit, 1), 500)
-
-        return query.order_by(AnalysisReport.created_at.desc()).limit(bounded_limit).all()
+        return (
+            query.order_by(AnalysisReport.created_at.desc(), AnalysisReport.id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
     finally:
         db.close()
 
@@ -1268,6 +1428,7 @@ def get_report(report_id: int, current_user: User = Depends(get_current_user)):
 @app.post("/analysis/run")
 def run_analysis(
     request: AnalysisRequest,
+    background_tasks: BackgroundTasks,
     agent_user: User = Depends(get_agent_user),
     agent_machine: Machine = Depends(get_agent_machine),
 ):
@@ -1329,8 +1490,7 @@ def run_analysis(
                 db,
                 agent_user,
                 request.service_name,
-                request.hostname,
-                machine=agent_machine,
+                agent_machine,
             )
 
             if service is None:
@@ -1349,16 +1509,21 @@ def run_analysis(
                 touch_service(service, request.hostname)
 
             incident = create_incident_if_needed(db, service, analysis["risk_level"])
+        elif analysis["risk_level"] == "healthy":
+            service = get_service_by_identity(
+                db,
+                agent_user,
+                request.service_name,
+                agent_machine,
+            )
+            if service is not None:
+                resolve_open_incidents(db, service)
 
         db.commit()
         db.refresh(report)
 
-        notification_error = send_report_email(report)
         if report.notification_target and report.risk_level != "healthy":
-            report.notification_sent = 0 if notification_error else 1
-            report.notification_error = notification_error
-            db.commit()
-            db.refresh(report)
+            background_tasks.add_task(send_report_email_background, report.id)
 
         response = {
             "message": "Analysis report generated successfully",

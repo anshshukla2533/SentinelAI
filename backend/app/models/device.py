@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Uuid
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid
 from sqlalchemy.sql import func
 
 from app.database.base import Base
@@ -8,6 +8,9 @@ from app.database.base import Base
 
 class Service(Base):
     __tablename__ = "services"
+    __table_args__ = (
+        UniqueConstraint("machine_id", "name", name="uq_services_machine_name"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)

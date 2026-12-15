@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../api';
 import { useAuth } from '../auth';
 import type { IncidentRecord, LogRecord, MachineRecord, MetricRecord, ReportRecord, ServiceSummary } from '../types';
 
-export function useWorkspaceData(selectedMachineId?: string) {
+export type LogFilters = {
+  level?: string;
+  serviceName?: string;
+};
+
+export function useWorkspaceData(selectedMachineId?: string, logFilters?: LogFilters) {
   const { getToken, status } = useAuth();
   const [machines, setMachines] = useState<MachineRecord[]>([]);
   const [services, setServices] = useState<ServiceSummary[]>([]);
@@ -12,6 +17,14 @@ export function useWorkspaceData(selectedMachineId?: string) {
   const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [error, setError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const refresh = useCallback(() => {
+    setRefreshKey((value) => value + 1);
+  }, []);
+
+  const logLevel = logFilters?.level;
+  const logServiceName = logFilters?.serviceName;
 
   useEffect(() => {
     let active = true;
@@ -20,12 +33,24 @@ export function useWorkspaceData(selectedMachineId?: string) {
       try {
         const token = await getToken();
         const machineQuery = selectedMachineId ? `&machine_id=${encodeURIComponent(selectedMachineId)}` : '';
-        const [machineResult, serviceResult, logResult, incidentResult, reportResult, metricResult] = await Promise.all([
+        const logParams = new URLSearchParams({ limit: '100' });
+        if (selectedMachineId) logParams.set('machine_id', selectedMachineId);
+        if (logLevel) logParams.set('level', logLevel);
+        if (logServiceName) logParams.set('service_name', logServiceName);
+
+        const [
+          machineResult,
+          serviceResult,
+          logResult,
+          incidentResult,
+          reportResult,
+          metricResult,
+        ] = await Promise.all([
           apiRequest<MachineRecord[]>('/machines', { authToken: token }),
           apiRequest<ServiceSummary[]>(`/services?${machineQuery.slice(1)}`, { authToken: token }),
-          apiRequest<LogRecord[]>(`/logs?limit=100${machineQuery}`, { authToken: token }),
-          apiRequest<IncidentRecord[]>('/incidents?limit=100', { authToken: token }),
-          apiRequest<ReportRecord[]>('/reports?limit=40', { authToken: token }),
+          apiRequest<LogRecord[]>(`/logs?${logParams.toString()}`, { authToken: token }),
+          apiRequest<IncidentRecord[]>(`/incidents?limit=100${machineQuery}`, { authToken: token }),
+          apiRequest<ReportRecord[]>(`/reports?limit=40${machineQuery}`, { authToken: token }),
           apiRequest<MetricRecord[]>(`/metrics?limit=200${machineQuery}`, { authToken: token }),
         ]);
 
@@ -51,7 +76,7 @@ export function useWorkspaceData(selectedMachineId?: string) {
       active = false;
       window.clearInterval(intervalId);
     };
-  }, [getToken, status, selectedMachineId]);
+  }, [getToken, status, selectedMachineId, logLevel, logServiceName, refreshKey]);
 
-  return { machines, services, logs, incidents, reports, metrics, error };
+  return { machines, services, logs, incidents, reports, metrics, error, refresh };
 }

@@ -9,8 +9,6 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String, nullable=False, unique=True, index=True)
-    hashed_password = Column(String, nullable=False)
-    registration_token = Column(String, nullable=False, unique=True, index=True)
     clerk_user_id = Column(String(255), nullable=True, unique=True, index=True)
     default_organization_id = Column(String(255), ForeignKey("organizations.id"), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -22,4 +20,3 @@ class Organization(Base):
     id = Column(String(255), primary_key=True, index=True)
     name = Column(String, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-

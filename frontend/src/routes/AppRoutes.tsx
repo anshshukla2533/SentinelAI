@@ -9,7 +9,9 @@ import { DevicesPage } from '../pages/Devices';
 import { MonitoringPage } from '../pages/Monitoring';
 import { LogsPage } from '../pages/Logs';
 import { AlertsPage } from '../pages/Alerts';
+import { ReportsPage } from '../pages/Reports';
 import { SettingsPage } from '../pages/Settings';
+import { WorkspaceFilterProvider } from '../workspaceFilter';
 import { NotFoundPage } from '../pages/NotFound';
 import { DocsPage } from '../pages/Docs';
 import { AddSystemPage } from '../pages/AddSystem';
@@ -22,11 +24,11 @@ export function AppRoutes() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route
-            path="/login"
+            path="/login/*"
             element={<LoginPage />}
           />
           <Route
-            path="/signup"
+            path="/signup/*"
             element={<SignupPage />}
           />
            <Route path="/docs" element={<DocsPage />} />
@@ -34,7 +36,9 @@ export function AppRoutes() {
             path="/dashboard"
             element={
               <PrivateRoute>
-                <DashboardLayout />
+                <WorkspaceFilterProvider>
+                  <DashboardLayout />
+                </WorkspaceFilterProvider>
               </PrivateRoute>
             }
           >
@@ -44,6 +48,7 @@ export function AppRoutes() {
             <Route path="monitoring" element={<MonitoringPage />} />
             <Route path="logs" element={<LogsPage />} />
             <Route path="alerts" element={<AlertsPage />} />
+            <Route path="reports" element={<ReportsPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
           <Route path="/404" element={<NotFoundPage />} />

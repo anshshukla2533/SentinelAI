@@ -61,6 +61,7 @@ venv/
 # =========================
 *.sqlite
 *.db
+backups/
 
 # =========================
 # Docker
@@ -72,3 +73,5 @@ docker-compose.override.yml
 # =========================
 tmp/
 temp/
+
+.freebuff

@@ -56,6 +56,7 @@ SERVICE_HEALTH_URL = f"{API_BASE_URL}/services/health"
 LOGS_URL = f"{API_BASE_URL}/logs"
 ANALYSIS_URL = f"{API_BASE_URL}/analysis/run"
 HEALTH_URL = f"{API_BASE_URL}/health"
+VERIFY_URL = f"{API_BASE_URL}/agent/verify"
 SERVICE_NAME = os.getenv("SENTINEL_SERVICE_NAME", "local-machine")
 INTERVAL_SECONDS = read_int_setting("SENTINEL_CHECK_INTERVAL", 10, minimum=1)
 REQUEST_TIMEOUT_SECONDS = read_int_setting("SENTINEL_REQUEST_TIMEOUT", 5, minimum=1)
@@ -100,7 +101,7 @@ def validate_config():
 
     if not AGENT_TOKEN:
         raise SystemExit(
-            "SENTINEL_MACHINE_CODE is required. Create or reissue a machine code in the dashboard, "
+            "SENTINEL_MACHINE_CODE is required. Create a machine in Add System, copy its machine code, "
             "then set it before starting the agent."
         )
 
@@ -305,15 +306,39 @@ def request_analysis():
         log(f"Failed to request analysis: {error}")
 
 
+def verify_machine():
+    """Verify that the machine code is valid and mark the machine active."""
+    response = session.get(
+        VERIFY_URL,
+        headers=REQUEST_HEADERS,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
 def check_backend():
-    """Verify that the configured backend is reachable."""
+    """Verify that the backend is reachable and the machine code is valid."""
     response = session.get(
         HEALTH_URL,
         headers=REQUEST_HEADERS,
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
     response.raise_for_status()
-    return response.json()
+    health = response.json()
+    machine = verify_machine()
+    return {"health": health, "machine": machine}
+
+
+def log_machine_status():
+    try:
+        machine = verify_machine()
+        log(
+            f"Machine verified: {machine.get('name', 'unknown')} "
+            f"(organization: {machine.get('organization_name', 'unknown')})"
+        )
+    except requests.exceptions.RequestException as error:
+        log(f"Machine verification failed (continuing): {error}")
 
 
 def run_collection_cycle(request_report=False):
@@ -344,6 +369,7 @@ def run_agent():
     """Continuously collect and send machine metrics every 10 seconds."""
     validate_config()
     log("Monitoring agent started")
+    log_machine_status()
     send_log("info", "Monitoring agent started")
 
     last_analysis_at = 0.0
@@ -391,7 +417,13 @@ def main():
 
     if args.check:
         result = check_backend()
-        log(f"Backend reachable: {result.get('status', 'ok')}")
+        health = result["health"]
+        machine = result["machine"]
+        log(f"Backend reachable: {health.get('status', 'ok')}")
+        log(
+            f"Machine verified: {machine.get('name', 'unknown')} "
+            f"(organization: {machine.get('organization_name', 'unknown')})"
+        )
         return
 
     if args.once:
@@ -407,3 +439,13 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         log("Monitoring agent stopped")
+    except requests.exceptions.HTTPError as error:
+        status_code = error.response.status_code if error.response is not None else None
+        if status_code == 401:
+            log("Authentication failed (401). The machine code is invalid or the machine is revoked.")
+        else:
+            log(f"Backend request failed with HTTP {status_code}: {error}")
+        sys.exit(1)
+    except requests.exceptions.RequestException as error:
+        log(f"Backend connection failed: {error}")
+        sys.exit(1)

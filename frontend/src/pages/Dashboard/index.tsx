@@ -5,6 +5,7 @@ import { Card, EmptyStateMini } from '../../components/common';
 import { DeviceTable } from '../../components/device';
 import { useAuth } from '../../auth';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
+import { useWorkspaceFilter } from '../../workspaceFilter';
 
 function isOnline(lastSeen?: string | null) {
   return Boolean(lastSeen && Date.now() - new Date(lastSeen).getTime() <= 30000);
@@ -55,7 +56,8 @@ function QuickAction({ to, icon, label, detail }: { to: string; icon: React.Reac
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const data = useWorkspaceData();
+  const { selectedMachineId } = useWorkspaceFilter();
+  const data = useWorkspaceData(selectedMachineId);
   const machines = data.machines;
   const metrics = data.metrics;
   const onlineCount = machines.filter((machine) => isOnline(machine.last_seen_at)).length;

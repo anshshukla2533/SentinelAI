@@ -79,11 +79,18 @@ export function DocsPage() {
           <Section id="agent" eyebrow="Machine agent" title="Install and authenticate the Sentinel agent">
             <p>The agent runs on the machine you want to monitor. It reads CPU, memory, disk, network, uptime, operating system, watched processes, and Docker container health when configured.</p>
             <p>Use the machine code generated for that machine. It is sent as a bearer credential and is never embedded in the source code.</p>
-            <CodeBlock>{`$env:SENTINEL_API_BASE_URL="${API_URL}"
+            <CodeBlock>{`# Windows (PowerShell)
+$env:SENTINEL_API_BASE_URL="${API_URL}"
 $env:SENTINEL_MACHINE_CODE="paste-machine-code-here"
 python agent.py --check
+python agent.py
+
+# Linux / macOS
+export SENTINEL_API_BASE_URL="${API_URL}"
+export SENTINEL_MACHINE_CODE="paste-machine-code-here"
+python agent.py --check
 python agent.py`}</CodeBlock>
-            <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-blue-950"><strong>Important:</strong> each machine has its own code. Reissue the code from the Devices workflow if the original code is lost.</div>
+            <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-blue-950"><strong>Important:</strong> each machine has its own code in the Add System page. Reissue it for an active machine if the original code is lost. A revoked machine cannot be reissued; reactivate it explicitly to get a new code.</div>
           </Section>
 
           <Section id="telemetry" eyebrow="What Sentinel collects" title="Metrics, health, and logs in one stream">
@@ -101,13 +108,13 @@ python agent.py`}</CodeBlock>
 
           <Section id="api" eyebrow="API reference" title="Core endpoints">
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-sm shadow-sm">
-              {[['POST', '/auth/signup', 'Create an account and start a session'], ['POST', '/auth/login', 'Authenticate an existing account'], ['GET', '/machines', 'List machines owned by the current user'], ['POST', '/metrics', 'Ingest a metric using a machine code'], ['GET', '/metrics', 'Read metrics for the current user'], ['GET', '/logs', 'Search collected logs'], ['GET', '/incidents', 'List current and historical alerts']].map(([method, path, description]) => <div key={path} className="grid gap-2 border-b border-slate-100 px-5 py-4 last:border-0 sm:grid-cols-[70px_190px_1fr] sm:items-center"><span className={`font-mono text-xs font-bold ${method === 'POST' ? 'text-emerald-600' : 'text-blue-600'}`}>{method}</span><code className="font-mono text-slate-900">{path}</code><span className="text-slate-500">{description}</span></div>)}
+              {[[ 'GET', '/me', 'Get the current Clerk user profile'], ['GET', '/machines', 'List machines owned by the current user'], ['POST', '/metrics', 'Ingest a metric using a machine code'], ['GET', '/metrics', 'Read metrics for the current user'], ['GET', '/logs', 'Search collected logs'], ['GET', '/incidents', 'List current and historical alerts']].map(([method, path, description]) => <div key={path} className="grid gap-2 border-b border-slate-100 px-5 py-4 last:border-0 sm:grid-cols-[70px_190px_1fr] sm:items-center"><span className={`font-mono text-xs font-bold ${method === 'POST' ? 'text-emerald-600' : 'text-blue-600'}`}>{method}</span><code className="font-mono text-slate-900">{path}</code><span className="text-slate-500">{description}</span></div>)}
             </div>
           </Section>
 
           <Section id="troubleshooting" eyebrow="Troubleshooting" title="When metrics do not appear">
             <ol className="list-decimal space-y-2 pl-6">
-              <li>Confirm the agent uses the current machine code, not the account registration token.</li>
+              <li>Confirm the agent uses the machine code from Add System, not the machine name or hostname.</li>
               <li>Run <code className="rounded bg-slate-100 px-2 py-1 text-sm text-slate-900">python agent.py --check</code> to test backend connectivity.</li>
               <li>Run one cycle with <code className="rounded bg-slate-100 px-2 py-1 text-sm text-slate-900">python agent.py --once --no-analysis</code>.</li>
               <li>Refresh the dashboard and check Devices, Monitoring, and Logs.</li>
