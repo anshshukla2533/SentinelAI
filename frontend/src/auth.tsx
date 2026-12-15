@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useAuth as useClerkAuth, useUser as useClerkUser } from '@clerk/clerk-react';
 import { apiRequest } from './api';
 
 export type AuthUser = {
@@ -8,104 +9,96 @@ export type AuthUser = {
   created_at?: string;
 };
 
-type Credentials = {
-  email: string;
-  password: string;
-};
-
-type AuthResponse = {
-  access_token: string;
-  user: AuthUser;
-};
-
 type AuthContextValue = {
   user: AuthUser | null;
   isLoaded: boolean;
   isSignedIn: boolean;
   status: 'loading' | 'authenticated' | 'anonymous';
   getToken: () => Promise<string | null>;
-  signIn: (credentials: Credentials) => Promise<void>;
-  signUp: (credentials: Credentials) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<AuthUser | null>;
 };
 
-const SESSION_TOKEN_KEY = 'sentinel_access_token';
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function readToken() {
-  return window.localStorage.getItem(SESSION_TOKEN_KEY);
-}
-
-function saveSession(response: AuthResponse) {
-  window.localStorage.setItem(SESSION_TOKEN_KEY, response.access_token);
-  return response.user;
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const {
+    isLoaded: clerkLoaded,
+    isSignedIn: clerkSignedIn,
+    getToken: getClerkToken,
+    signOut,
+  } = useClerkAuth();
+  const { user: clerkUser } = useClerkUser();
+
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [isLoaded, setIsLoaded] = useState(false);
+  const [profileLoaded, setProfileLoaded] = useState(false);
 
-  const getToken = useCallback(async () => readToken(), []);
+  const getToken = useCallback(async () => {
+    if (!clerkSignedIn) {
+      return null;
+    }
+    return getClerkToken();
+  }, [clerkSignedIn, getClerkToken]);
 
-  const loadSession = useCallback(async () => {
-    const token = readToken();
-    if (!token) {
-      setIsLoaded(true);
+  const loadProfile = useCallback(async () => {
+    if (!clerkLoaded) {
       return;
     }
 
+    if (!clerkSignedIn) {
+      setUser(null);
+      setProfileLoaded(true);
+      return;
+    }
+
+    setProfileLoaded(false);
     try {
-      const sessionUser = await apiRequest<AuthUser>('/me', { authToken: token });
-      setUser(sessionUser);
-    } catch {
-      window.localStorage.removeItem(SESSION_TOKEN_KEY);
+      const token = await getClerkToken();
+      if (!token) {
+        setUser(null);
+        return;
+      }
+      const profile = await apiRequest<AuthUser>('/me', { authToken: token });
+      setUser(profile);
+    } catch (error) {
+      console.error('Unable to load user profile', error);
       setUser(null);
     } finally {
-      setIsLoaded(true);
+      setProfileLoaded(true);
     }
-  }, []);
+  }, [clerkLoaded, clerkSignedIn, getClerkToken]);
 
   useEffect(() => {
-    void loadSession();
-  }, [loadSession]);
-
-  const signIn = useCallback(async (credentials: Credentials) => {
-    const response = await apiRequest<AuthResponse>('/auth/login', { method: 'POST', json: credentials });
-    setUser(saveSession(response));
-  }, []);
-
-  const signUp = useCallback(async (credentials: Credentials) => {
-    const response = await apiRequest<AuthResponse>('/auth/signup', { method: 'POST', json: credentials });
-    setUser(saveSession(response));
-  }, []);
+    void loadProfile();
+  }, [loadProfile, clerkUser?.id]);
 
   const logout = useCallback(async () => {
-    const token = readToken();
     try {
-      await apiRequest('/auth/logout', { method: 'POST', authToken: token });
-    } finally {
-      window.localStorage.removeItem(SESSION_TOKEN_KEY);
-      setUser(null);
+      await apiRequest('/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore logout errors; Clerk sign-out below is what matters.
     }
-  }, []);
+    await signOut();
+    setUser(null);
+  }, [signOut]);
 
   const refreshUser = useCallback(async () => {
-    await loadSession();
+    await loadProfile();
     return user;
-  }, [loadSession, user]);
+  }, [loadProfile, user]);
+
+  const isLoaded = clerkLoaded && profileLoaded;
+  const isSignedIn = Boolean(clerkSignedIn && user);
 
   const value = useMemo<AuthContextValue>(() => ({
     user,
     isLoaded,
-    isSignedIn: Boolean(user),
-    status: !isLoaded ? 'loading' : user ? 'authenticated' : 'anonymous',
+    isSignedIn,
+    status: !isLoaded ? 'loading' : isSignedIn ? 'authenticated' : 'anonymous',
     getToken,
-    signIn,
-    signUp,
     logout,
     refreshUser,
-  }), [getToken, isLoaded, logout, refreshUser, signIn, signUp, user]);
+  }), [getToken, isLoaded, isSignedIn, logout, refreshUser, user]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

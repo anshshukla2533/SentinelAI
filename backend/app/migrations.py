@@ -11,5 +11,5 @@ def upgrade_database() -> None:
 
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
-    config.set_main_option("sqlalchemy.url", str(engine.url))
+    config.set_main_option("sqlalchemy.url", engine.url.render_as_string(hide_password=False))
     command.upgrade(config, "head")

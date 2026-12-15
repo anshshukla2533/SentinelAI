@@ -9,7 +9,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0003_add_organizations_and_machines"
+revision = "0003_orgs_machines"
 down_revision = "0002_add_users_and_scope_by_user"
 branch_labels = None
 depends_on = None

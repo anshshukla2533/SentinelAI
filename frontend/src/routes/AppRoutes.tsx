@@ -22,11 +22,11 @@ export function AppRoutes() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route
-            path="/login"
+            path="/login/*"
             element={<LoginPage />}
           />
           <Route
-            path="/signup"
+            path="/signup/*"
             element={<SignupPage />}
           />
            <Route path="/docs" element={<DocsPage />} />
