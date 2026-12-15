@@ -1,14 +1,15 @@
-import os
+import logging
 import smtplib
+import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
-from sqlalchemy import and_, func, or_
+from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import Session
 
 from .auth import (
@@ -20,10 +21,11 @@ from .auth import (
     hash_machine_api_key,
     serialize_user,
 )
-from .core.config import ALLOWED_ORIGINS, validate_config
+from .core.config import ALLOWED_ORIGINS, CLEANUP_ON_STARTUP, LOG_LEVEL, get_smtp_settings, validate_config
 from .database import Base, SessionLocal, engine
 from .migrations import upgrade_database
 from .models import AnalysisReport, Incident, LogEntry, Machine, Metric, Organization, Service, User
+from .schemas.log import LOG_LEVELS
 from .schemas import (
     AnalysisRequest,
     MachineCreate,
@@ -44,6 +46,14 @@ try:
 except ModuleNotFoundError:
     Base.metadata.create_all(bind=engine)
 
+logging.basicConfig(
+    level=getattr(logging, LOG_LEVEL, logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("sentinel")
+logger.setLevel(getattr(logging, LOG_LEVEL, logging.INFO))
+logger.disabled = False
+
 app = FastAPI(title="SentinelAI")
 app.add_middleware(
     CORSMiddleware,
@@ -53,8 +63,45 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    request_id = uuid4().hex[:12]
+    started = time.perf_counter()
+    response = await call_next(request)
+    duration_ms = (time.perf_counter() - started) * 1000
+    response.headers["X-Request-ID"] = request_id
+    logger.info(
+        "request id=%s method=%s path=%s status=%s duration_ms=%.1f",
+        request_id,
+        request.method,
+        request.url.path,
+        response.status_code,
+        duration_ms,
+    )
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error method=%s path=%s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
+@app.on_event("startup")
+def run_startup_cleanup():
+    if not CLEANUP_ON_STARTUP:
+        return
+    from .maintenance import run_cleanup
+
+    try:
+        run_cleanup()
+    except Exception:
+        logger.exception("Startup cleanup failed")
+
+
 INCIDENT_STATUSES = {"open", "investigating", "resolved"}
-LOG_LEVELS = {"debug", "info", "warning", "error", "critical"}
+INCIDENT_SEVERITIES = {"critical", "warning", "info"}
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DOWNLOADABLE_AGENT_FILES = {
     "agent.py": PROJECT_ROOT / "agent" / "agent.py",
@@ -358,15 +405,11 @@ def send_report_email(report: AnalysisReport):
     if not report.notification_target or report.risk_level == "healthy":
         return None
 
-    smtp_host = os.getenv("SENTINEL_SMTP_HOST")
-    smtp_port = int(os.getenv("SENTINEL_SMTP_PORT", "587"))
-    smtp_user = os.getenv("SENTINEL_SMTP_USER")
-    smtp_password = os.getenv("SENTINEL_SMTP_PASSWORD")
-    smtp_from = os.getenv("SENTINEL_SMTP_FROM", smtp_user or "alerts@sentinel-ai.local")
-    use_tls = os.getenv("SENTINEL_SMTP_TLS", "true").lower() != "false"
-
-    if not smtp_host:
+    smtp = get_smtp_settings()
+    if smtp is None:
         return "SMTP is not configured"
+    if not smtp["host"] or not (1 <= smtp["port"] <= 65535) or smtp["timeout"] <= 0:
+        return "SMTP is not configured correctly"
 
     subject = f"SentinelAI {report.risk_level.upper()} risk: {report.service_name}"
     body = "\n".join(
@@ -383,23 +426,40 @@ def send_report_email(report: AnalysisReport):
 
     message = EmailMessage()
     message["Subject"] = subject
-    message["From"] = smtp_from
+    message["From"] = smtp["from"]
     message["To"] = report.notification_target
     message.set_content(body)
 
     try:
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as smtp:
-            if use_tls:
-                smtp.starttls()
+        with smtplib.SMTP(smtp["host"], smtp["port"], timeout=smtp["timeout"]) as client:
+            if smtp["use_tls"]:
+                client.starttls()
 
-            if smtp_user and smtp_password:
-                smtp.login(smtp_user, smtp_password)
+            if smtp["user"] and smtp["password"]:
+                client.login(smtp["user"], smtp["password"])
 
-            smtp.send_message(message)
+            client.send_message(message)
     except Exception as error:
         return str(error)
 
     return None
+
+
+def send_report_email_background(report_id: int):
+    db = SessionLocal()
+    try:
+        report = db.query(AnalysisReport).filter(AnalysisReport.id == report_id).first()
+        if report is None:
+            return
+        error = send_report_email(report)
+        report.notification_sent = 0 if error else 1
+        report.notification_error = error
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Report email task failed report_id=%s", report_id)
+    finally:
+        db.close()
 
 
 def get_service_by_identity(
@@ -644,6 +704,18 @@ def health_check():
     }
 
 
+@app.get("/ready")
+def readiness_check():
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        logger.exception("Readiness check failed")
+        raise HTTPException(status_code=503, detail="Database unavailable")
+
+    return {"status": "ready", "service": "sentinel-ai-backend"}
+
+
 @app.get("/me", response_model=UserRead)
 def get_me(current_user: User = Depends(get_current_user)):
     return serialize_user(current_user)
@@ -707,13 +779,19 @@ def verify_agent_machine(
 
 
 @app.get("/machines")
-def get_machines(current_user: User = Depends(get_current_user)):
+def get_machines(
+    current_user: User = Depends(get_current_user),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
     db = SessionLocal()
     try:
         machines = (
             db.query(Machine)
             .filter(tenant_clause(Machine, current_user))
-            .order_by(Machine.created_at.desc())
+            .order_by(Machine.created_at.desc(), Machine.id.desc())
+            .offset(offset)
+            .limit(limit)
             .all()
         )
         return [serialize_machine(machine) for machine in machines]
@@ -869,7 +947,8 @@ def get_metrics(
     service_name: str | None = None,
     hostname: str | None = None,
     machine_id: UUID | None = None,
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     db = SessionLocal()
     try:
@@ -891,9 +970,12 @@ def get_metrics(
         if machine is not None:
             query = query.filter(Metric.machine_id == machine.id)
 
-        bounded_limit = min(max(limit, 1), 500)
-
-        rows = query.order_by(Metric.created_at.desc()).limit(bounded_limit).all()
+        rows = (
+            query.order_by(Metric.created_at.desc(), Metric.id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
         return [
             {
                 **serialize_metric(metric),
@@ -951,6 +1033,8 @@ def create_metric(
 def get_services(
     current_user: User = Depends(get_current_user),
     machine_id: UUID | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     db = SessionLocal()
     try:
@@ -997,7 +1081,7 @@ def get_services(
             Service.last_seen_at.desc(),
             Service.created_at.desc(),
             Service.id.desc(),
-        ).all()
+        ).offset(offset).limit(limit).all()
 
         return [
             serialize_service_summary(
@@ -1062,7 +1146,20 @@ def get_incidents(
     status: str | None = None,
     severity: str | None = None,
     machine_id: UUID | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
+    if status and status not in INCIDENT_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Status must be one of: {', '.join(sorted(INCIDENT_STATUSES))}",
+        )
+    if severity and severity not in INCIDENT_SEVERITIES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Severity must be one of: {', '.join(sorted(INCIDENT_SEVERITIES))}",
+        )
+
     db = SessionLocal()
     try:
         machine = machine_for_org(db, current_user, machine_id)
@@ -1076,7 +1173,12 @@ def get_incidents(
         if machine is not None:
             query = query.filter(Incident.machine_id == machine.id)
 
-        return query.order_by(Incident.created_at.desc()).all()
+        return (
+            query.order_by(Incident.created_at.desc(), Incident.id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
     finally:
         db.close()
 
@@ -1187,7 +1289,8 @@ def get_logs(
     since: datetime | None = None,
     until: datetime | None = None,
     machine_id: UUID | None = None,
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     db = SessionLocal()
     try:
@@ -1224,9 +1327,12 @@ def get_logs(
         if machine is not None:
             query = query.filter(LogEntry.machine_id == machine.id)
 
-        bounded_limit = min(max(limit, 1), 500)
-
-        rows = query.order_by(LogEntry.created_at.desc()).limit(bounded_limit).all()
+        rows = (
+            query.order_by(LogEntry.created_at.desc(), LogEntry.id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
         return [
             {
                 "id": log.id,
@@ -1287,7 +1393,8 @@ def get_reports(
     current_user: User = Depends(get_current_user),
     service_name: str | None = None,
     machine_id: UUID | None = None,
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     db = SessionLocal()
     try:
@@ -1299,9 +1406,12 @@ def get_reports(
         if machine is not None:
             query = query.filter(AnalysisReport.machine_id == machine.id)
 
-        bounded_limit = min(max(limit, 1), 500)
-
-        return query.order_by(AnalysisReport.created_at.desc()).limit(bounded_limit).all()
+        return (
+            query.order_by(AnalysisReport.created_at.desc(), AnalysisReport.id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
     finally:
         db.close()
 
@@ -1318,6 +1428,7 @@ def get_report(report_id: int, current_user: User = Depends(get_current_user)):
 @app.post("/analysis/run")
 def run_analysis(
     request: AnalysisRequest,
+    background_tasks: BackgroundTasks,
     agent_user: User = Depends(get_agent_user),
     agent_machine: Machine = Depends(get_agent_machine),
 ):
@@ -1411,12 +1522,8 @@ def run_analysis(
         db.commit()
         db.refresh(report)
 
-        notification_error = send_report_email(report)
         if report.notification_target and report.risk_level != "healthy":
-            report.notification_sent = 0 if notification_error else 1
-            report.notification_error = notification_error
-            db.commit()
-            db.refresh(report)
+            background_tasks.add_task(send_report_email_background, report.id)
 
         response = {
             "message": "Analysis report generated successfully",

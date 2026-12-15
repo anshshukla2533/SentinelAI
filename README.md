@@ -157,6 +157,33 @@ On Windows PowerShell use `$env:SENTINEL_MACHINE_CODE="your-machine-code"`; on m
 `SENTINEL_WATCH_PROCESSES` is a comma-separated list of process names.  
 `SENTINEL_WATCH_CONTAINERS=all` reports Docker container health when the Docker CLI is installed; you can also list specific container names.
 
+### 5. Data retention and operations
+
+Old rows are deleted by a standalone cleanup command. Retention defaults are in `backend/.env.example`:
+
+| Variable | Default | Rows |
+| --- | --- | --- |
+| `SENTINEL_METRICS_RETENTION_DAYS` | 14 | metrics |
+| `SENTINEL_LOGS_RETENTION_DAYS` | 30 | logs |
+| `SENTINEL_REPORTS_RETENTION_DAYS` | 30 | analysis reports |
+| `SENTINEL_INCIDENTS_RETENTION_DAYS` | 180 | resolved incidents only |
+
+Set a value to `0` to skip cleanup for that table. Test the command with `--dry-run` first:
+
+```bash
+cd backend
+.venv/Scripts/python.exe -m app.maintenance --dry-run
+.venv/Scripts/python.exe -m app.maintenance
+```
+
+On Linux/macOS, add a daily cron job. On Windows, add a daily Task Scheduler task. You can also set `SENTINEL_CLEANUP_ON_STARTUP=true`, but keep it false when you run more than one backend worker.
+
+`GET /health` is a liveness check. `GET /ready` also checks the database and returns `503` when the database is not available.
+
+Report emails run in a background task after the analysis request completes. The backend stores `notification_sent` and `notification_error` when sending finishes. SMTP settings are read from `SENTINEL_SMTP_*` variables, including `SENTINEL_SMTP_TIMEOUT` (default 10 seconds). If `SENTINEL_SMTP_HOST` is not set, the report records `SMTP is not configured` and the request still succeeds.
+
+Backend logs include a request id, HTTP method, path, status code, and duration. Set `SENTINEL_LOG_LEVEL` to change the log level.
+
 ---
 
 ## Architecture
