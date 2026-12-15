@@ -115,6 +115,8 @@ DATABASE_URL=postgresql://sentinel:sentinel@127.0.0.1:5433/sentinel
 
 The compose file maps host port `5433` because a local PostgreSQL often uses `5432`. If port 5432 is free, you can change the mapping in `docker-compose.yml` and the URL. Also set `SENTINEL_CLERK_ISSUER` (and optionally `SENTINEL_CLERK_JWKS_URL`) from your Clerk dashboard.
 
+In the Clerk dashboard, open the session token template and add `email` (for example `"email": "{{user.primary_email_address}}"`) and `email_verified` claims. Without the `email` claim, the backend uses a placeholder address such as `<clerk_user_id>@clerk.sentinel.local` in `/me`.
+
 SQLite still works for local development if you leave `DATABASE_URL` unset (`sentinel.db` in the backend folder).
 
 ### 2. Run the backend
