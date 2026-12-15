@@ -32,6 +32,7 @@ from .schemas import (
     IncidentStatusUpdate,
     LogEntryCreate,
     MetricCreate,
+    OrganizationUpdate,
     ServiceHealthCreate,
     UserRead,
 )
@@ -463,6 +464,25 @@ def upsert_service_for_write(
     return service
 
 
+def resolve_open_incidents(db: Session, service: Service):
+    resolved_at = datetime.now(timezone.utc)
+    incidents = (
+        db.query(Incident)
+        .filter(
+            Incident.user_id == service.user_id,
+            Incident.organization_id == service.organization_id,
+            Incident.machine_id == service.machine_id,
+            Incident.service_id == service.id,
+            Incident.status.in_(["open", "investigating"]),
+        )
+        .all()
+    )
+    for incident in incidents:
+        incident.status = "resolved"
+        incident.resolved_at = resolved_at
+    return incidents
+
+
 def create_incident_if_needed(db: Session, service: Service, status: str):
     if status == "healthy":
         return None
@@ -635,6 +655,34 @@ def get_current_organization(current_user: User = Depends(get_current_user)):
     try:
         organization = ensure_organization_for_user(db, current_user)
         db.commit()
+        return serialize_organization(organization)
+    finally:
+        db.close()
+
+
+@app.patch("/organizations/current")
+def update_current_organization(
+    payload: OrganizationUpdate,
+    current_user: User = Depends(get_current_user),
+):
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Organization name cannot be empty")
+
+    db = SessionLocal()
+    try:
+        organization = ensure_organization_for_user(db, current_user)
+        # Only the organization owner may change organization settings.
+        # All current organizations are personal (owner id is user_<user id>).
+        if organization.id != f"user_{current_user.id}":
+            raise HTTPException(
+                status_code=403,
+                detail="Only organization owners or admins can rename the organization",
+            )
+
+        organization.name = name
+        db.commit()
+        db.refresh(organization)
         return serialize_organization(organization)
     finally:
         db.close()
@@ -984,6 +1032,9 @@ def report_service_health(
         )
 
         db.flush()
+        resolved_incidents = []
+        if status_value == "healthy":
+            resolved_incidents = resolve_open_incidents(db, service)
         incident = create_incident_if_needed(db, service, status_value)
         db.commit()
         db.refresh(service)
@@ -997,6 +1048,8 @@ def report_service_health(
         if incident:
             db.refresh(incident)
             response["incident_id"] = incident.id
+        if resolved_incidents:
+            response["resolved_incident_ids"] = [item.id for item in resolved_incidents]
 
         return response
     finally:
@@ -1008,9 +1061,11 @@ def get_incidents(
     current_user: User = Depends(get_current_user),
     status: str | None = None,
     severity: str | None = None,
+    machine_id: UUID | None = None,
 ):
     db = SessionLocal()
     try:
+        machine = machine_for_org(db, current_user, machine_id)
         query = db.query(Incident).filter(tenant_clause(Incident, current_user))
 
         if status:
@@ -1018,6 +1073,8 @@ def get_incidents(
 
         if severity:
             query = query.filter(Incident.severity == severity)
+        if machine is not None:
+            query = query.filter(Incident.machine_id == machine.id)
 
         return query.order_by(Incident.created_at.desc()).all()
     finally:
@@ -1126,6 +1183,7 @@ def get_logs(
     current_user: User = Depends(get_current_user),
     service_name: str | None = None,
     hostname: str | None = None,
+    level: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
     machine_id: UUID | None = None,
@@ -1148,6 +1206,15 @@ def get_logs(
 
         if hostname:
             query = query.filter(LogEntry.hostname == hostname)
+
+        if level:
+            normalized_level = level.strip().lower()
+            if normalized_level not in LOG_LEVELS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Level must be one of: {', '.join(sorted(LOG_LEVELS))}",
+                )
+            query = query.filter(LogEntry.level == normalized_level)
 
         if since:
             query = query.filter(LogEntry.created_at >= since)
@@ -1219,14 +1286,18 @@ def create_log(
 def get_reports(
     current_user: User = Depends(get_current_user),
     service_name: str | None = None,
+    machine_id: UUID | None = None,
     limit: int = 100,
 ):
     db = SessionLocal()
     try:
+        machine = machine_for_org(db, current_user, machine_id)
         query = db.query(AnalysisReport).filter(tenant_clause(AnalysisReport, current_user))
 
         if service_name:
             query = query.filter(AnalysisReport.service_name == service_name)
+        if machine is not None:
+            query = query.filter(AnalysisReport.machine_id == machine.id)
 
         bounded_limit = min(max(limit, 1), 500)
 
@@ -1327,6 +1398,15 @@ def run_analysis(
                 touch_service(service, request.hostname)
 
             incident = create_incident_if_needed(db, service, analysis["risk_level"])
+        elif analysis["risk_level"] == "healthy":
+            service = get_service_by_identity(
+                db,
+                agent_user,
+                request.service_name,
+                agent_machine,
+            )
+            if service is not None:
+                resolve_open_incidents(db, service)
 
         db.commit()
         db.refresh(report)

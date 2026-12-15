@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, Bell, FileText, LayoutDashboard, Monitor, PlusCircle, Settings, Search } from 'lucide-react';
+import { Activity, BarChart3, Bell, FileText, LayoutDashboard, Monitor, PlusCircle, Settings, Search } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth';
 import { apiRequest } from '../../api';
 import { BrandMark } from '../common';
 import { ThemeToggle } from '../../theme';
 import type { IncidentRecord, LogRecord, MachineRecord } from '../../types';
+import { useWorkspaceFilter } from '../../workspaceFilter';
 
 type SearchResult = {
   id: string;
@@ -19,19 +20,41 @@ export function TopBar() {
   const { user, logout, getToken } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const { selectedMachineId, setSelectedMachineId } = useWorkspaceFilter();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [machines, setMachines] = useState<MachineRecord[]>([]);
 
   const title = useMemo(() => {
     if (location.pathname.endsWith('/devices')) return 'Devices';
     if (location.pathname.endsWith('/monitoring')) return 'Monitoring';
     if (location.pathname.endsWith('/logs')) return 'Logs';
     if (location.pathname.endsWith('/alerts')) return 'Alerts';
+    if (location.pathname.endsWith('/reports')) return 'Reports';
     if (location.pathname.endsWith('/settings')) return 'Settings';
     if (location.pathname.endsWith('/add-system')) return 'Add System';
     return 'Dashboard';
   }, [location.pathname]);
+
+  useEffect(() => {
+    let active = true;
+    const loadMachines = async () => {
+      try {
+        const token = await getToken();
+        const result = await apiRequest<MachineRecord[]>('/machines', { authToken: token });
+        if (active) setMachines(result);
+      } catch {
+        if (active) setMachines([]);
+      }
+    };
+    void loadMachines();
+    const intervalId = window.setInterval(loadMachines, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [getToken, location.pathname]);
 
   useEffect(() => {
     let active = true;
@@ -78,6 +101,22 @@ export function TopBar() {
           <div className="text-3xl font-black tracking-tight">{title}</div>
         </div>
         <div className="ml-auto flex flex-1 items-center justify-end gap-3">
+          <div className="hidden md:block">
+            <label htmlFor="machine-filter" className="sr-only">Filter by machine</label>
+            <select
+              id="machine-filter"
+              value={selectedMachineId}
+              onChange={(event) => setSelectedMachineId(event.target.value)}
+              className="h-11 max-w-[13rem] rounded-2xl border border-white/10 bg-white/5 px-3 text-sm text-white outline-none focus:border-violet-300/40"
+            >
+              <option value="">All machines</option>
+              {machines.map((machine) => (
+                <option key={machine.id} value={machine.id}>
+                  {machine.name} ({machine.hostname})
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="relative hidden w-full max-w-xl lg:block">
             <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/55">
             <Search className="h-4 w-4" />
@@ -133,6 +172,7 @@ export function TopBar() {
           <MobileTab to="/dashboard/monitoring" label="Monitoring" />
           <MobileTab to="/dashboard/logs" label="Logs" />
           <MobileTab to="/dashboard/alerts" label="Alerts" />
+          <MobileTab to="/dashboard/reports" label="Reports" />
           <MobileTab to="/dashboard/settings" label="Settings" />
         </div>
       </div>
@@ -188,6 +228,7 @@ export function DashboardLayout() {
           <SidebarLink to="/dashboard/monitoring" icon={<Activity className="h-4 w-4" />} label="Monitoring" />
           <SidebarLink to="/dashboard/logs" icon={<FileText className="h-4 w-4" />} label="Logs" />
           <SidebarLink to="/dashboard/alerts" icon={<Bell className="h-4 w-4" />} label="Alerts" />
+          <SidebarLink to="/dashboard/reports" icon={<BarChart3 className="h-4 w-4" />} label="Reports" />
         </div>
 
         <div className="border-t border-white/10 p-4">

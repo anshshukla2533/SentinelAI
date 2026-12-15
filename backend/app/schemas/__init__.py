@@ -1,5 +1,5 @@
 from app.schemas.alert import AnalysisRequest, IncidentStatusUpdate
-from app.schemas.auth import UserRead
+from app.schemas.auth import OrganizationUpdate, UserRead
 from app.schemas.device import (
     DeviceSummary,
     MachineCreate,
@@ -21,6 +21,7 @@ __all__ = [
     "MachineCreateResponse",
     "MachineRead",
     "MetricCreate",
+    "OrganizationUpdate",
     "ServiceHealthCreate",
     "UserRead",
 ]

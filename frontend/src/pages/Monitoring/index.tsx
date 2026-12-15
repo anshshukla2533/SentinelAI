@@ -4,9 +4,11 @@ import { DeviceUsageList } from '../../components/device';
 import { MetricTile } from '../../components/monitoring';
 import { AlertRow } from '../../components/alerts';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
+import { useWorkspaceFilter } from '../../workspaceFilter';
 
 export function MonitoringPage() {
-  const data = useWorkspaceData();
+  const { selectedMachineId } = useWorkspaceFilter();
+  const data = useWorkspaceData(selectedMachineId);
   const services = data.services;
   const cpuSeries = data.metrics.map((metric) => metric.cpu);
   const memorySeries = data.metrics.map((metric) => metric.memory);

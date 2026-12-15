@@ -66,6 +66,9 @@ export type LogRecord = {
 
 export type IncidentRecord = {
   id: number;
+  user_id?: number;
+  organization_id?: string;
+  machine_id?: string;
   service_id?: number | null;
   service_name: string;
   title: string;
@@ -77,6 +80,9 @@ export type IncidentRecord = {
 
 export type ReportRecord = {
   id: number;
+  user_id?: number;
+  organization_id?: string;
+  machine_id?: string;
   service_name: string;
   hostname?: string | null;
   risk_level: string;
