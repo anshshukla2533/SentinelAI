@@ -1,6 +1,6 @@
 import { ArrowRight, MoonStar, Sparkles, Activity, Shield, Gauge } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BrandMark, HeroChip, LandingFeature, ValueLine } from '../../components/common';
+import { BrandMark, HeroChip, LandingFeature } from '../../components/common';
 import { ThemeToggle } from '../../theme';
 
 export function LandingPage() {
@@ -8,9 +8,9 @@ export function LandingPage() {
   const featureDocsAnchor: Record<string, string> = {
     'Real-time Monitoring': 'telemetry',
     'Centralized Logs': 'api',
-    'Smart Alerts': 'dashboard',
-    'AI Insights': 'dashboard',
-    'Secure & Compliant': 'getting-started',
+    'Service Health Alerts': 'dashboard',
+    'Rule-Based Risk Reports': 'dashboard',
+    'Secure Machine Access': 'agent',
   };
 
   return (
@@ -27,7 +27,7 @@ export function LandingPage() {
             <BrandMark />
             <div>
               <div className="text-[1.65rem] font-black leading-none tracking-tight">Sentinel AI</div>
-              <div className="mt-1 text-[0.6rem] uppercase tracking-[0.28em] text-white/55">AI-Powered Threat Detection</div>
+              <div className="mt-1 text-[0.6rem] uppercase tracking-[0.28em] text-white/55">Infrastructure Monitoring &amp; Risk Reports</div>
             </div>
           </Link>
 
@@ -61,15 +61,15 @@ export function LandingPage() {
           <div className="space-y-10 xl:pr-8">
             <div className="inline-flex items-center gap-2 rounded-full border border-violet-400/30 bg-violet-500/15 px-4 py-2 text-sm font-medium text-violet-100 shadow-lg shadow-violet-950/20">
               <Sparkles className="h-4 w-4" />
-              AI-Powered Infrastructure Monitoring Platform
+              Lightweight Agent &amp; Real-Time Monitoring Dashboard
             </div>
 
             <div className="max-w-3xl">
               <h1 className="text-[2.5rem] font-black leading-[0.96] tracking-[-0.06em] text-white sm:text-[3.1rem] xl:text-[3.8rem]">
-                AI-Powered Threat Detection &amp; System Monitoring
+                System Monitoring, Incidents &amp; Risk Reports in One Place
               </h1>
               <p className="mt-6 max-w-2xl text-[1.05rem] leading-7 text-white/72">
-                Sentinel AI protects your infrastructure in real time. Monitor all your devices, analyze logs, detect anomalies, and respond faster with AI-driven insights.
+                Sentinel AI collects CPU, memory, disk, network, service health, and logs from lightweight machine agents. Review live metrics, manage incidents, and read rule-based risk reports in one private workspace.
               </p>
             </div>
 
@@ -82,18 +82,18 @@ export function LandingPage() {
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
-                to="/login"
+                to="/docs"
                 className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-violet-400/50 bg-[#0d1022]/70 px-6 text-sm font-semibold text-white transition hover:bg-white/5"
               >
-                Request Demo
+                Read docs
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
 
             <div className="grid max-w-2xl gap-4 sm:grid-cols-3">
-              <HeroChip label="No credit card required" />
-              <HeroChip label="14-day free trial" />
-              <HeroChip label="Cancel anytime" />
+              <HeroChip label="Machine-level API keys" />
+              <HeroChip label="Clerk sign-in" />
+              <HeroChip label="Rule-based risk reports" />
             </div>
           </div>
 
@@ -116,7 +116,7 @@ export function LandingPage() {
               <div className="grid lg:grid-cols-[220px_1fr]">
                 <aside className="border-r border-white/10 bg-[#070d1a] p-4 text-sm text-white/80">
                   <div className="space-y-2">
-                    {['Dashboard', 'Devices', 'Monitoring', 'Logs', 'Alerts', 'Analytics', 'Reports', 'Users', 'Settings'].map((item, index) => (
+                    {['Dashboard', 'Add System', 'Devices', 'Monitoring', 'Logs', 'Alerts', 'Reports', 'Settings'].map((item, index) => (
                       <div
                         key={item}
                         className={`flex cursor-default items-center gap-3 rounded-xl px-3 py-2 ${index === 0 ? 'bg-violet-500/15 text-white ring-1 ring-violet-400/30' : 'text-white/65 hover:bg-white/5'}`}
@@ -132,7 +132,7 @@ export function LandingPage() {
                   <div className="mb-4 flex items-center justify-between">
                     <div>
                       <div className="text-2xl font-bold text-white">Dashboard</div>
-                      <div className="text-sm text-white/60">Good Evening, Admin!</div>
+                      <div className="text-sm text-white/60">Welcome to your workspace</div>
                     </div>
                   </div>
 
@@ -181,19 +181,19 @@ export function LandingPage() {
                       <div className="space-y-3 text-sm text-white/72">
                         <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1120] px-3 py-2">
                           <span>Hostname</span>
-                          <span className="font-medium text-white">SERVER-01</span>
+                          <span className="font-medium text-white">--</span>
                         </div>
                         <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1120] px-3 py-2">
                           <span>Operating System</span>
-                          <span className="font-medium text-white">Ubuntu 24.04 LTS</span>
+                          <span className="font-medium text-white">--</span>
                         </div>
                         <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1120] px-3 py-2">
                           <span>Uptime</span>
-                          <span className="font-medium text-white">12h 16m</span>
+                          <span className="font-medium text-white">--</span>
                         </div>
                         <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1120] px-3 py-2">
                           <span>Load Average</span>
-                          <span className="font-medium text-white">0.84</span>
+                          <span className="font-medium text-white">--</span>
                         </div>
                       </div>
                     </div>
@@ -207,20 +207,20 @@ export function LandingPage() {
         <section id="features" className="bg-white px-8 py-16">
           <div className="mx-auto max-w-[1600px] text-center">
             <h2 className="text-4xl font-black tracking-tight text-slate-900 md:text-5xl">
-              Everything You Need to Secure &amp; Monitor
+              Everything You Need to Monitor Your Machines
             </h2>
             <p className="mx-auto mt-4 max-w-2xl text-lg leading-8 text-slate-600">
-              Powerful features to help you detect threats, monitor systems, and respond instantly.
+              Practical features for collecting telemetry, tracking incidents, and reviewing rule-based risk reports.
             </p>
           </div>
 
           <div className="mx-auto mt-12 grid max-w-[1600px] gap-6 md:grid-cols-2 xl:grid-cols-5">
             {[
-              ['Real-time Monitoring', 'Monitor CPU, memory, disk, network, and more across your devices.'],
-              ['Centralized Logs', 'Collect, search, and analyze logs from all systems in one place.'],
-              ['Smart Alerts', 'Get AI-powered alerts for anomalies and threats with severity prioritization.'],
-              ['AI Insights', 'Predict issues and generate actionable recommendations.'],
-              ['Secure & Compliant', 'Role-based access, audit logs, and encryption-first design.'],
+              ['Real-time Monitoring', 'Monitor CPU, memory, disk, network, uptime, and load average across your machines.'],
+              ['Centralized Logs', 'Collect logs from your machines and filter them by service, level, and time.'],
+              ['Service Health Alerts', 'Create incidents when watched services stop or use too many resources, then track, resolve, or reopen them.'],
+              ['Rule-Based Risk Reports', 'Read risk scores, recommendations, and prevention steps based on recent metrics, errors, and open incidents.'],
+              ['Secure Machine Access', 'Use Clerk sign-in and per-machine API keys. Revoke a machine or issue a new key when needed.'],
             ].map(([title, text]) => (
               <LandingFeature key={title} title={title} text={text} onLearnMore={() => navigate(`/docs#${featureDocsAnchor[title]}`)} />
             ))}

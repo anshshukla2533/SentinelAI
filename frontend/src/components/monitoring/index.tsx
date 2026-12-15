@@ -1,4 +1,3 @@
-import { average } from '../common';
 import { Sparkline } from '../charts';
 
 export function MetricTile({
@@ -27,9 +26,5 @@ export function MetricTile({
       {sparkline ? <Sparkline values={sparkline} /> : null}
     </div>
   );
-}
-
-export function trendAverage(values: number[]) {
-  return Math.round(average(values));
 }
 

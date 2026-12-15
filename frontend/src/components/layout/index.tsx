@@ -49,10 +49,17 @@ export function TopBar() {
       }
     };
     void loadMachines();
-    const intervalId = window.setInterval(loadMachines, 30000);
+    const intervalId = window.setInterval(() => {
+      if (!document.hidden) void loadMachines();
+    }, 30000);
+    const handleVisibilityChange = () => {
+      if (!document.hidden) void loadMachines();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       active = false;
       window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [getToken, location.pathname]);
 
@@ -217,7 +224,7 @@ export function DashboardLayout() {
           <BrandMark />
           <div>
             <div className="text-xl font-black">Sentinel AI</div>
-            <div className="text-xs uppercase tracking-[0.3em] text-white/45">AI-Powered Threat Detection</div>
+            <div className="text-xs uppercase tracking-[0.3em] text-white/45">Infrastructure Monitoring</div>
           </div>
         </div>
 

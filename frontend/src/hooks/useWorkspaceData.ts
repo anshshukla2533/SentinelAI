@@ -70,11 +70,18 @@ export function useWorkspaceData(selectedMachineId?: string, logFilters?: LogFil
     };
 
     void load();
-    const intervalId = window.setInterval(load, 15000);
+    const intervalId = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 15000);
+    const handleVisibilityChange = () => {
+      if (!document.hidden) void load();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       active = false;
       window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [getToken, status, selectedMachineId, logLevel, logServiceName, refreshKey]);
 

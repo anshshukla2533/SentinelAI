@@ -1,7 +1,7 @@
 # SentinelAI
 
 <p align="center">
-  <strong>AI-Powered Infrastructure Monitoring & Incident Intelligence Platform</strong>
+  <strong>Infrastructure Monitoring & Incident Intelligence Platform</strong>
 </p>
 
 <p align="center">
@@ -12,9 +12,9 @@
 
 ## Overview
 
-SentinelAI is an intelligent infrastructure monitoring platform that continuously observes machines and services, collects system metrics and logs, detects failures, and helps engineers investigate incidents before they become outages.
+SentinelAI is an infrastructure monitoring platform that observes machines and services, collects system metrics and logs, detects service health issues, and helps engineers investigate incidents.
 
-Instead of only displaying CPU or memory usage, SentinelAI correlates metrics, logs, and incidents to provide actionable insights through a modern dashboard.
+It combines metrics, logs, service health, incident tracking, and rule-based risk reports in one private dashboard.
 
 ---
 
@@ -40,9 +40,8 @@ Monitor any running service including:
 - API Servers
 - Databases
 - Background Workers
-- Docker Containers
+- Docker Containers (`SENTINEL_WATCH_CONTAINERS`)
 - Custom Applications
-- Docker containers (`SENTINEL_WATCH_CONTAINERS`)
 
 Health states:
 
@@ -68,11 +67,12 @@ Automatic incident creation when services become unhealthy.
 ### Log Management
 
 - Centralized log ingestion
-- Search logs by:
+- Filter logs by:
   - Machine
   - Service
+  - Level
   - Time
-- Correlate logs with incidents
+- View logs near an incident in the alert context view
 
 ---
 
@@ -89,13 +89,13 @@ Real-time visualization of:
 
 ---
 
-### AI Capabilities *(Upcoming)*
+### Risk Analysis Reports
 
-- Root Cause Analysis
-- Anomaly Detection
-- Predictive Failure Detection
-- AI-generated Incident Reports
-- Intelligent Alert Summaries
+- Rule-based risk score from recent metrics, error logs, and open incidents
+- CPU, memory, and disk trend forecasts
+- Recommendations and prevention steps
+- Report history with risk filter and manual notification tracking
+- Optional background email alerts when SMTP is configured
 
 ---
 
@@ -127,6 +127,25 @@ python -m venv .venv
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
+
+### Environment variables
+
+Copy `backend/.env.example` to `backend/.env`. Key values:
+
+| Variable | Purpose |
+| --- | --- |
+| `SENTINEL_ENV` | `development` or `production` |
+| `DATABASE_URL` | PostgreSQL URL or SQLite path |
+| `SENTINEL_CLERK_ISSUER` | Clerk issuer URL (required for API auth) |
+| `SENTINEL_CLERK_JWKS_URL` | Optional custom Clerk JWKS URL |
+| `SENTINEL_CLERK_AUDIENCE` | Optional expected Clerk token audience |
+| `SENTINEL_ALLOWED_ORIGINS` | Comma-separated browser origins; required in production |
+| `SENTINEL_SMTP_HOST`, `SENTINEL_SMTP_PORT`, `SENTINEL_SMTP_USER`, `SENTINEL_SMTP_PASSWORD`, `SENTINEL_SMTP_FROM`, `SENTINEL_SMTP_TLS`, `SENTINEL_SMTP_TIMEOUT` | SMTP report email settings |
+| `SENTINEL_METRICS_RETENTION_DAYS`, `SENTINEL_LOGS_RETENTION_DAYS`, `SENTINEL_REPORTS_RETENTION_DAYS`, `SENTINEL_INCIDENTS_RETENTION_DAYS` | Cleanup retention in days |
+| `SENTINEL_CLEANUP_ON_STARTUP` | Run cleanup once at startup (default `false`) |
+| `SENTINEL_LOG_LEVEL` | Backend log level |
+
+For the frontend, create `frontend/.env.local` with `VITE_CLERK_PUBLISHABLE_KEY` and optionally `VITE_API_BASE_URL` (default `http://127.0.0.1:8000`).
 
 ### 3. Run the dashboard
 
@@ -219,23 +238,29 @@ Backend logs include a request id, HTTP method, path, status code, and duration.
 - React
 - TypeScript
 - Tailwind CSS
-- React Query
+- Vite
+- React Router
+- Clerk (`@clerk/clerk-react`)
+- lucide-react
 
 ### Backend
 
 - FastAPI
 - Python
 - SQLAlchemy
+- Alembic
 - Pydantic
+- Clerk JWT verification
 
 ### Database
 
-- PostgreSQL
+- PostgreSQL (SQLite for local development)
 
 ### Agent
 
 - Python
 - psutil
+- requests
 
 ---
 

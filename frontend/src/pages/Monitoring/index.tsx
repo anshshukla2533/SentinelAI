@@ -16,6 +16,16 @@ export function MonitoringPage() {
   const networkIn = data.metrics.reduce((total, metric) => total + (metric.network_recv ?? 0), 0);
   const networkOut = data.metrics.reduce((total, metric) => total + (metric.network_sent ?? 0), 0);
   const loadAverage = data.metrics.length ? average(data.metrics.map((metric) => metric.load_average ?? 0)) : null;
+  const statusSegments = [
+    { label: 'Healthy', value: services.filter((item) => item.status === 'healthy').length, color: '#34d399' },
+    { label: 'Warning', value: services.filter((item) => item.status === 'warning').length, color: '#fbbf24' },
+    { label: 'Critical', value: services.filter((item) => item.status === 'critical').length, color: '#f87171' },
+    {
+      label: 'Other',
+      value: services.filter((item) => !['healthy', 'warning', 'critical'].includes(item.status)).length,
+      color: '#a78bfa',
+    },
+  ];
 
   return (
     <div className="space-y-5">
@@ -47,7 +57,7 @@ export function MonitoringPage() {
             </div>
           </Card>
           <Card title="Resource Distribution" subtitle="Overall fleet composition">
-            <DonutChart total={services.length} />
+            <DonutChart total={services.length} label="Services" segments={statusSegments} />
           </Card>
         </div>
 

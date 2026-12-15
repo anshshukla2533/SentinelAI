@@ -1,6 +1,6 @@
 import { ArrowLeft, BookOpen, CheckCircle2, Copy, Server, ShieldCheck, Terminal } from 'lucide-react';
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 
 const API_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000';
@@ -34,6 +34,16 @@ function Section({ id, eyebrow, title, children }: { id: string; eyebrow?: strin
 }
 
 export function DocsPage() {
+  const location = useLocation();
+
+  useEffect(() => {
+    if (!location.hash) return;
+    const target = document.getElementById(location.hash.slice(1));
+    if (target) {
+      window.requestAnimationFrame(() => target.scrollIntoView({ behavior: 'smooth' }));
+    }
+  }, [location.hash]);
+
   return (
     <div className="min-h-screen bg-[linear-gradient(180deg,#f8fbff_0%,#ffffff_28%)] text-slate-900">
       <header className="sticky top-0 z-20 border-b border-slate-200/90 bg-white/90 backdrop-blur-xl">
@@ -90,6 +100,7 @@ export SENTINEL_API_BASE_URL="${API_URL}"
 export SENTINEL_MACHINE_CODE="paste-machine-code-here"
 python agent.py --check
 python agent.py`}</CodeBlock>
+            <p>Set <code className="rounded bg-slate-100 px-2 py-1 text-sm text-slate-900">SENTINEL_WATCH_PROCESSES</code> to a comma-separated list of process names, or set <code className="rounded bg-slate-100 px-2 py-1 text-sm text-slate-900">SENTINEL_WATCH_CONTAINERS=all</code> to report Docker container health when the Docker CLI is installed.</p>
             <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-blue-950"><strong>Important:</strong> each machine has its own code in the Add System page. Reissue it for an active machine if the original code is lost. A revoked machine cannot be reissued; reactivate it explicitly to get a new code.</div>
           </Section>
 
@@ -103,12 +114,12 @@ python agent.py`}</CodeBlock>
 
           <Section id="dashboard" eyebrow="Workspace" title="Read the dashboard signals">
             <p>The dashboard shows real backend data only. Online devices are machines seen by the backend within the active reporting window, connected devices are registered machines, and average CPU is calculated from received metric samples.</p>
-            <p>Recent alerts come from incidents created when service health becomes warning or critical. Logs and machine records are available from their dedicated navigation pages.</p>
+            <p>Recent alerts come from incidents created when service health becomes warning or critical. Logs, reports, and machine records are available from their dedicated navigation pages. Use the machine selector in the top bar to filter the dashboard data.</p>
           </Section>
 
           <Section id="api" eyebrow="API reference" title="Core endpoints">
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-sm shadow-sm">
-              {[[ 'GET', '/me', 'Get the current Clerk user profile'], ['GET', '/machines', 'List machines owned by the current user'], ['POST', '/metrics', 'Ingest a metric using a machine code'], ['GET', '/metrics', 'Read metrics for the current user'], ['GET', '/logs', 'Search collected logs'], ['GET', '/incidents', 'List current and historical alerts']].map(([method, path, description]) => <div key={path} className="grid gap-2 border-b border-slate-100 px-5 py-4 last:border-0 sm:grid-cols-[70px_190px_1fr] sm:items-center"><span className={`font-mono text-xs font-bold ${method === 'POST' ? 'text-emerald-600' : 'text-blue-600'}`}>{method}</span><code className="font-mono text-slate-900">{path}</code><span className="text-slate-500">{description}</span></div>)}
+              {[[ 'GET', '/me', 'Get the current Clerk user profile'], ['GET', '/organizations/current', 'Get or rename the current workspace'], ['GET', '/machines', 'List machines owned by the current user'], ['POST', '/metrics', 'Ingest a metric using a machine code'], ['POST', '/services/health', 'Report service health using a machine code'], ['POST', '/analysis/run', 'Run rule-based risk analysis using a machine code'], ['GET', '/metrics', 'Read metrics for the current user'], ['GET', '/logs', 'Search collected logs by level, service, or machine'], ['GET', '/incidents', 'List current and historical alerts'], ['GET', '/reports', 'List analysis reports'], ['GET', '/health', 'Liveness check'], ['GET', '/ready', 'Readiness check with database connection test']].map(([method, path, description]) => <div key={`${method}-${path}`} className="grid gap-2 border-b border-slate-100 px-5 py-4 last:border-0 sm:grid-cols-[70px_190px_1fr] sm:items-center"><span className={`font-mono text-xs font-bold ${method === 'POST' ? 'text-emerald-600' : 'text-blue-600'}`}>{method}</span><code className="font-mono text-slate-900">{path}</code><span className="text-slate-500">{description}</span></div>)}
             </div>
           </Section>
 
@@ -120,6 +131,7 @@ python agent.py`}</CodeBlock>
               <li>Refresh the dashboard and check Devices, Monitoring, and Logs.</li>
             </ol>
             <p>For local development, the API is normally available at <code className="rounded bg-slate-100 px-2 py-1 text-sm text-slate-900">{API_URL}</code>.</p>
+            <p>To delete old telemetry and reports, run <code className="rounded bg-slate-100 px-2 py-1 text-sm text-slate-900">python -m app.maintenance --dry-run</code> from the backend folder. Remove <code className="rounded bg-slate-100 px-2 py-1 text-sm text-slate-900">--dry-run</code> to delete the rows.</p>
           </Section>
         </main>
       </div>
