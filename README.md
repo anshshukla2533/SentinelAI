@@ -203,6 +203,31 @@ Report emails run in a background task after the analysis request completes. The
 
 Backend logs include a request id, HTTP method, path, status code, and duration. Set `SENTINEL_LOG_LEVEL` to change the log level.
 
+### 6. Tests and checks
+
+Backend tests use a temporary SQLite database by default. Set `TEST_DATABASE_URL` to a PostgreSQL URL to run the same tests on PostgreSQL.
+
+```bash
+cd backend
+.venv/Scripts/python.exe -m pip install -r requirements-dev.txt
+.venv/Scripts/python.exe -m pytest
+```
+
+Frontend checks:
+
+```bash
+cd frontend
+npm ci
+npm run build
+npm run lint
+```
+
+GitHub Actions runs these checks in `.github/workflows/ci.yml`, including a PostgreSQL-backed backend test run.
+
+### Dependency audit
+
+Backend `pip check` reports no broken requirements. After `npm audit fix`, `npm audit` still reports 4 findings: 2 high and 2 moderate. They need major upgrades (`vite` 8 for the esbuild development server advisory and `react-router-dom` 7 for router advisories). We kept the current versions for now; review the upgrade before a production release.
+
 ---
 
 ## Architecture

@@ -70,6 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clerkLoaded, clerkSignedIn, getClerkToken]);
 
   useEffect(() => {
+    // Sync the API profile with Clerk's external auth state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadProfile();
   }, [loadProfile, clerkUser?.id]);
 

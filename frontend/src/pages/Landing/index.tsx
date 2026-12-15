@@ -1,4 +1,4 @@
-import { ArrowRight, MoonStar, Sparkles, Activity, Shield, Gauge } from 'lucide-react';
+import { ArrowRight, MoonStar, Sparkles } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BrandMark, HeroChip, LandingFeature } from '../../components/common';
 import { ThemeToggle } from '../../theme';

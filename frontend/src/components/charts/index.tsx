@@ -35,12 +35,19 @@ export function DonutChart({
 }) {
   const activeSegments = segments.filter((segment) => segment.value > 0);
   const segmentTotal = activeSegments.reduce((sum, segment) => sum + segment.value, 0);
-  let cursor = 0;
-  const stops = activeSegments.map((segment) => {
-    const start = cursor;
-    cursor += (segment.value / segmentTotal) * 100;
-    return `${segment.color} ${start}% ${cursor}%`;
-  });
+  const stops = activeSegments
+    .reduce<{ items: string[]; cursor: number }>(
+      (accumulator, segment) => {
+        const start = accumulator.cursor;
+        const end = start + (segment.value / segmentTotal) * 100;
+        return {
+          cursor: end,
+          items: [...accumulator.items, `${segment.color} ${start}% ${end}%`],
+        };
+      },
+      { items: [], cursor: 0 },
+    )
+    .items;
   const background = stops.length
     ? `conic-gradient(from 90deg, ${stops.join(', ')})`
     : 'conic-gradient(from 90deg, rgba(148, 163, 184, 0.25) 0 100%)';

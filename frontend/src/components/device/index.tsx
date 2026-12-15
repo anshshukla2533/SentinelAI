@@ -35,7 +35,7 @@ export function DeviceTable({ services }: { services: ServiceSummary[] }) {
 export function DeviceUsageList({ services }: { services: ServiceSummary[] }) {
   return (
     <div className="space-y-3">
-      {services.map((service, index) => (
+      {services.map((service) => (
         <div key={service.id} className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4">
           <div className="flex items-center justify-between">
             <div>
