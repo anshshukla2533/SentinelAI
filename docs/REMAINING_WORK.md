@@ -22,16 +22,12 @@ These parts are built and tested with stand-ins. They have not been confirmed wi
 
 All gaps listed earlier are done: browser tests, ownership transfer, deleting and creating workspaces, the activity log, the view-only role, removing the agent's email setting, daily summaries, agent versions, links from logs to incidents, and the database cleanup in the routes. Add new gaps here.
 
-- [ ] Measure capacity on the real server with `scripts/load_test.py`. The database stall this test first found (about 15 requests at once) is fixed, see `MAX_ACTIVE_REQUESTS` in `core/config.py`. Speed on PostgreSQL has not been measured yet.
+- [ ] Measure capacity on the real server with `scripts/load_test.py`. The database stall this test first found (about 15 requests at once) is fixed, see `MAX_ACTIVE_REQUESTS` in `core/config.py`. On a busy laptop with PostgreSQL in Docker, one backend process accepted about 45 requests per second, enough for roughly 220 agents that each watch one service. Expect a different number on a server.
 - [ ] Remove `notification_target` from the backend once no machine shows "version unknown" on the Machines page. Only those older agents use it.
 
 ## 3. Optional features
 
-All P2 features of `PROJECT_IMPROVEMENTS.md` are built: uptime checks, runbooks, incident export, the public status page, and saved views. These parts were left out on purpose:
-
-- [ ] Status page links that expire by themselves. Turning the page off or changing its address already revokes access.
-- [ ] Runbooks for a whole machine. Incidents about a silent machine have no service, so they show none.
-- [ ] Saved views shared with the workspace. They are kept per browser.
+All P2 features of `PROJECT_IMPROVEMENTS.md` are built, including shared views, machine runbooks, and an end date for the status page.
 
 Not started, and worth building only if people ask for them:
 
@@ -59,6 +55,7 @@ Not started, and worth building only if people ask for them:
 | `incidents.py`, `notifications.py`, `offline.py` | Opening and closing incidents, sending messages, background checks |
 | `service_routes.py`, `uptime.py` | Uptime checks, runbooks, and the public status page |
 | `runbooks.py`, `export.py` | Reading runbook steps, and the incident report |
+| `view_routes.py` | Filters shared with the workspace |
 | `audit.py`, `digest.py` | The activity log and daily summaries |
 | `limits.py` | Request rate and size limits. Not alert limits. |
 

@@ -1,25 +1,29 @@
-import { useId, useState } from 'react';
-import { Notice, Panel } from '../../components/common';
-import { RunbookText } from '../../components/common/RunbookText';
+import { useId, useState, type ReactNode } from 'react';
+import { Notice, Panel } from '.';
+import { RunbookText } from './RunbookText';
 import { useAction } from '../../hooks/useAction';
-import { saveRunbook } from '../../services/services';
 import { useWorkspace } from '../../workspace';
 
-export function Runbook({ serviceId, text, onSaved }: { serviceId: number; text: string | null; onSaved: () => void }) {
+export function Runbook({ title = 'Runbook', description, text, onSave, action }: {
+  title?: string;
+  description: string;
+  text: string | null;
+  onSave: (text: string, token: string | null) => Promise<void>;
+  action?: ReactNode;
+}) {
   const { canEdit } = useWorkspace();
   const { busy, feedback, run } = useAction();
   const [draft, setDraft] = useState<string | null>(null);
   const id = useId();
 
   const save = () => void run(async (token) => {
-    await saveRunbook(serviceId, draft ?? '', token);
+    await onSave(draft ?? '', token);
     setDraft(null);
-    onSaved();
     return { tone: 'success', text: 'Runbook saved.' };
   });
 
   return (
-    <Panel title="Runbook" description="What to do when this service fails. It appears in every incident and alert.">
+    <Panel title={title} description={description} action={action}>
       {feedback ? <Notice tone={feedback.tone}>{feedback.text}</Notice> : null}
       {draft === null ? (
         <>

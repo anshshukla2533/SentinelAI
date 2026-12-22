@@ -26,6 +26,7 @@ from .service_routes import router as service_router
 from .team_routes import router as team_router
 from .telemetry_routes import router as telemetry_router
 from .uptime import run_uptime_checks
+from .view_routes import router as view_router
 from .workflow_routes import router as workflow_router
 
 validate_config()
@@ -80,6 +81,7 @@ for router in (
     incident_router,
     telemetry_router,
     service_router,
+    view_router,
 ):
     app.include_router(router)
 # Registered before CORS so that rejected requests still carry CORS headers.

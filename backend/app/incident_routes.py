@@ -12,7 +12,7 @@ from .export import incident_markdown
 from .incidents import add_event
 from .models import AnalysisReport, Incident, IncidentEvent, LogEntry, Machine, Metric, Service, User
 from .notifications import deliver_pending, enqueue_incident
-from .runbooks import steps_of
+from .runbooks import runbook_for, steps_of
 from .schemas import IncidentStatusUpdate
 from .schemas.service import StepUpdate
 from .tenancy import get_incident_or_404, machine_for_org, tenant_clause
@@ -124,6 +124,7 @@ def load_context(db: Session, incident: Incident, current_user: User, window_min
     metrics_query = scoped(Metric)
     logs_query = scoped(LogEntry)
     service = db.get(Service, incident.service_id) if incident.service_id is not None else None
+    runbook = runbook_for(db, incident)
     return {
         "incident": incident,
         "window_start": window_start,
@@ -144,8 +145,8 @@ def load_context(db: Session, incident: Incident, current_user: User, window_min
             .order_by(AnalysisReport.id.desc())
             .first()
         ),
-        "runbook": service.runbook if service else None,
-        "steps": steps_of(service.runbook) if service else [],
+        "runbook": runbook,
+        "steps": steps_of(runbook),
         "on_status_page": bool(service and service.public_name),
     }
 
@@ -200,8 +201,7 @@ def check_step(
     )
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")
-    service = db.get(Service, incident.service_id) if incident.service_id is not None else None
-    if service is None or payload.step not in steps_of(service.runbook):
+    if payload.step not in steps_of(runbook_for(db, incident)):
         raise HTTPException(status_code=404, detail="This step is no longer in the runbook")
     done = list(incident.done_steps or [])
     if payload.done != (payload.step in done):

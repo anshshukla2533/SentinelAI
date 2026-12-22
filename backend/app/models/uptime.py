@@ -40,3 +40,5 @@ class StatusPage(Base):
     slug = Column(String(64), nullable=False, unique=True)
     title = Column(String(120), nullable=False)
     enabled = Column(Boolean, nullable=False, default=False, server_default=false())
+    # Null means that the page stays up until someone turns it off.
+    expires_at = Column(DateTime(timezone=True), nullable=True)

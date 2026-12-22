@@ -4,6 +4,7 @@ import secrets
 import threading
 import time
 from datetime import timedelta
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import delete, update
@@ -27,7 +28,7 @@ from .models import (
 )
 from .offline import connection_status
 from .schemas.service import RunbookUpdate, StatusPageUpdate, UptimeCheckUpdate
-from .tenancy import get_service_or_404
+from .tenancy import get_service_or_404, machine_for_org
 from .uptime import results_since, set_service_status, summarize, uptime_percent
 
 router = APIRouter()
@@ -116,12 +117,33 @@ def save_runbook(
     db: Session = Depends(get_db),
 ):
     service = get_service_or_404(db, service_id, user)
-    text = payload.text.replace("\r\n", "\n").strip() or None
+    text = payload.cleaned()
     if text != service.runbook:
         db.execute(
             update(Service).where(Service.id == service.id).values(runbook=text, last_seen_at=Service.last_seen_at)
         )
         record(db, user, f"{'Changed' if text else 'Removed'} the runbook of {service.name}")
+        db.commit()
+    return {"runbook": text}
+
+
+@router.get("/machines/{machine_id}/runbook")
+def get_machine_runbook(machine_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return {"runbook": machine_for_org(db, user, machine_id).runbook}
+
+
+@router.put("/machines/{machine_id}/runbook")
+def save_machine_runbook(
+    machine_id: UUID,
+    payload: RunbookUpdate,
+    user: User = Depends(require_editor),
+    db: Session = Depends(get_db),
+):
+    machine = machine_for_org(db, user, machine_id)
+    text = payload.cleaned()
+    if text != machine.runbook:
+        machine.runbook = text
+        record(db, user, f"{'Changed' if text else 'Removed'} the runbook of {machine.name}")
         db.commit()
     return {"runbook": text}
 
@@ -144,6 +166,8 @@ def _serialize_page(db: Session, user: User, page: StatusPage | None) -> dict:
         "title": page.title if page else _default_title(db.get(Organization, user.workspace_id).name),
         "slug": page.slug if page else None,
         "enabled": bool(page and page.enabled),
+        "expires_at": as_utc(page.expires_at) if page else None,
+        "expired": bool(page and page.expires_at and as_utc(page.expires_at) <= utcnow()),
         "services": [{"id": item.id, "name": item.public_name} for item in services],
     }
 
@@ -167,6 +191,9 @@ def save_status_page(
     if payload.enabled and not chosen:
         raise HTTPException(status_code=409, detail="Choose at least one service to show")
 
+    if payload.enabled and payload.expires_at and payload.expires_at <= utcnow():
+        raise HTTPException(status_code=409, detail="Choose an end date in the future, or leave it empty")
+
     page = db.query(StatusPage).filter(StatusPage.organization_id == user.workspace_id).first()
     if page is None:
         page = StatusPage(organization_id=user.workspace_id)
@@ -174,6 +201,7 @@ def save_status_page(
     page.title = payload.title
     page.slug = payload.slug or secrets.token_hex(12)
     page.enabled = payload.enabled
+    page.expires_at = as_utc(payload.expires_at)
     for service in services:
         if service.public_name != chosen.get(service.id):
             db.execute(
@@ -272,7 +300,15 @@ def read_public_status(slug: str, response: Response, db: Session = Depends(get_
         cached = _public_pages.get(slug)
     if cached and time.monotonic() - cached[0] < PUBLIC_CACHE_SECONDS:
         return cached[1]
-    page = db.query(StatusPage).filter(StatusPage.slug == slug, StatusPage.enabled.is_(True)).first()
+    page = (
+        db.query(StatusPage)
+        .filter(
+            StatusPage.slug == slug,
+            StatusPage.enabled.is_(True),
+            StatusPage.expires_at.is_(None) | (StatusPage.expires_at > utcnow()),
+        )
+        .first()
+    )
     if page is None:
         raise HTTPException(status_code=404, detail="Status page not found")
     result = _build_public_page(db, page)

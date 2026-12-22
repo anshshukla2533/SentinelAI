@@ -1,8 +1,11 @@
 """Runbooks, incident export, and the public status page."""
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from app import models, notifications
+from app.core.time import utcnow
 
 RUNBOOK = "Restart it first.\n- [ ] Check the disk\n* [ ] Restart nginx\nSee https://wiki.example.com"
 
@@ -163,3 +166,75 @@ def test_evidence_uses_the_same_clock_as_incidents():
     """The database clock can run ahead, which would push the last logs past the end of the incident."""
     for model in (models.Incident, models.Metric, models.LogEntry, models.AnalysisReport):
         assert model.__table__.c.created_at.default is not None, model.__name__
+
+
+def test_silent_machine_uses_its_own_runbook(client, broken, user_factory, monkeypatch):
+    from app import offline
+    from app.core import config
+
+    headers, agent = broken["owner"]["headers"], broken["agent"]
+    machine_id = client.get("/machines", headers=headers).json()[0]["id"]
+    path = f"/machines/{machine_id}/runbook"
+    assert client.put(path, json={"text": "- [ ] Check the power"}, headers=headers).status_code == 200
+    assert client.get(path, headers=headers).json() == {"runbook": "- [ ] Check the power"}
+    # A service with its own runbook keeps it, and one without gets the machine's.
+    own = client.get(f"/incidents/{broken['incident_id']}/context", headers=headers).json()
+    assert own["steps"] == ["Check the disk", "Restart nginx"]
+    other = client.post("/services/health", json={"service_name": "db", "running": False}, headers=agent["headers"]).json()
+    assert client.get(f"/incidents/{other['incident_id']}/context", headers=headers).json()["steps"] == ["Check the power"]
+
+    monkeypatch.setattr(config, "OFFLINE_AFTER_SECONDS", -60)
+    offline.check_offline_machines()
+    silent = next(item for item in client.get("/incidents", headers=headers).json() if item["source"] == "offline")
+    step = {"step": "Check the power", "done": True}
+    assert client.put(f"/incidents/{silent['id']}/steps", json=step, headers=headers).json() == {"done_steps": ["Check the power"]}
+    assert "- [x] Check the power" in client.get(f"/incidents/{silent['id']}/export", headers=headers).json()["markdown"]
+
+    stranger = user_factory()["headers"]
+    assert client.get(path, headers=stranger).status_code == 404
+    assert client.put(path, json={"text": "x"}, headers=stranger).status_code == 404
+    viewer = invite(client, broken["owner"], user_factory(), "viewer")
+    assert client.get(path, headers=viewer).status_code == 200
+    assert client.put(path, json={"text": "x"}, headers=viewer).status_code == 403
+
+
+def test_status_page_ends_by_itself(client, broken, monkeypatch):
+    from app import service_routes
+
+    monkeypatch.setattr(service_routes, "PUBLIC_CACHE_SECONDS", 0)
+    headers, now = broken["owner"]["headers"], utcnow()
+    page = {"title": "T", "slug": "ends-soon", "enabled": True, "services": [{"id": broken["service_id"], "name": "Website"}]}
+    past = {**page, "expires_at": (now - timedelta(hours=1)).isoformat()}
+    assert client.put("/status-page", json=past, headers=headers).status_code == 409
+    assert client.put("/status-page", json={**page, "expires_at": "2099-01-01T00:00:00"}, headers=headers).status_code == 422
+    # The time zone is respected: this is one hour from now.
+    ends = (now + timedelta(hours=1)).astimezone(timezone(timedelta(hours=5, minutes=30))).isoformat()
+    saved = client.put("/status-page", json={**page, "expires_at": ends}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    assert datetime.fromisoformat(saved.json()["expires_at"]) == now + timedelta(hours=1)
+    assert client.get("/public/status/ends-soon").status_code == 200
+    monkeypatch.setattr(service_routes, "utcnow", lambda: now + timedelta(hours=2))
+    assert client.get("/public/status/ends-soon").status_code == 404
+    assert client.get("/status-page", headers=headers).json()["expired"] is True
+    # An ended page can still be turned off.
+    assert client.put("/status-page", json={**past, "enabled": False}, headers=headers).status_code == 200
+
+
+def test_shared_views(client, user_factory):
+    owner = user_factory()
+    member, viewer = (invite(client, owner, user_factory(), role) for role in ("member", "viewer"))
+    view = {"path": "/dashboard/logs", "name": " Errors ", "search": "level=error"}
+    created = client.post("/views", json=view, headers=member)
+    assert created.status_code == 201, created.text
+    expected = {"id": created.json()["id"], "path": "/dashboard/logs", "name": "Errors", "search": "level=error"}
+    assert client.get("/views", headers=viewer).json() == [expected]
+    assert client.post("/views", json=view, headers=owner["headers"]).status_code == 409
+    assert client.post("/views", json={**view, "path": "https://example.com"}, headers=member).status_code == 422
+    assert client.post("/views", json={**view, "name": "x"}, headers=viewer).status_code == 403
+    path = f"/views/{expected['id']}"
+    stranger = user_factory()["headers"]
+    assert client.get("/views", headers=stranger).json() == []
+    assert client.delete(path, headers=stranger).status_code == 404
+    assert client.delete(path, headers=viewer).status_code == 403
+    assert client.delete(path, headers=owner["headers"]).status_code == 204
+    assert client.get("/views", headers=member).json() == []

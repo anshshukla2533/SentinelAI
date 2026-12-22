@@ -233,7 +233,7 @@ export type UptimeRecord = {
   failures: { time: string; error: string | null }[];
 };
 
-export type StatusPageRecord = { title: string; slug: string | null; enabled: boolean; services: { id: number; name: string }[] };
+export type StatusPageRecord = { title: string; slug: string | null; enabled: boolean; expires_at: string | null; expired?: boolean; services: { id: number; name: string }[] };
 
 export type PublicStatusRecord = {
   title: string;
@@ -247,3 +247,5 @@ export type PublicStatusRecord = {
     updates: { time: string; message: string }[];
   }[];
 };
+
+export type SharedView = { id: number; name: string; path: string; search: string };

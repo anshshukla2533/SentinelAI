@@ -116,6 +116,34 @@ describe('uptime', () => {
   });
 });
 
+describe('saved views', () => {
+  const view = { id: 5, name: 'Errors', path: '/dashboard/alerts', search: 'severity=critical' };
+
+  it('asks before removing a shared view, and keeps private ones off the server', async () => {
+    const calls = fakeApi('member', { 'GET /views': [view], 'DELETE /views/5': () => new Response(null, { status: 204 }) });
+    openApp('/dashboard/alerts?severity=warning');
+    await userEvent.click(await screen.findByRole('button', { name: 'Save this view' }));
+    await userEvent.type(screen.getByLabelText('View name'), 'Warnings');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Warnings' });
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove view Errors' }));
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove for everyone' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.path === '/views/5')).toBe(true));
+  });
+
+  it('lets viewers open shared views, but not share or remove them', async () => {
+    fakeApi('viewer', { 'GET /views': [view] });
+    openApp('/dashboard/alerts?severity=warning');
+    await screen.findByRole('button', { name: /Errors/ });
+    expect(screen.queryByRole('button', { name: 'Remove view Errors' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Save this view' }));
+    expect(screen.queryByLabelText('Share with the workspace')).toBeNull();
+  });
+});
+
 describe('public status page', () => {
   it('opens without signing in to a workspace', async () => {
     const calls = fakeApi('member', { 'GET /public/status/acme': { title: 'Acme', updated_at: new Date().toISOString(), services: [{ name: 'Website', status: 'unknown', uptime_7d: null }], incidents: [] } });

@@ -1,7 +1,7 @@
 import re
 from typing import Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 SLUG_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])")
 
@@ -21,6 +21,9 @@ class UptimeCheckUpdate(BaseModel):
 
 class RunbookUpdate(BaseModel):
     text: str = Field(max_length=10000)
+
+    def cleaned(self) -> Optional[str]:
+        return self.text.replace("\r\n", "\n").strip() or None
 
 
 class StepUpdate(BaseModel):
@@ -45,6 +48,7 @@ class StatusPageUpdate(BaseModel):
     # Left empty, the page gets an address that cannot be guessed.
     slug: Optional[str] = Field(default=None, max_length=64)
     enabled: bool
+    expires_at: Optional[AwareDatetime] = None
     services: list[PublicService] = Field(max_length=100)
 
     @field_validator("title")

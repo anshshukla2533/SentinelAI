@@ -199,3 +199,43 @@ test('save a filter, share it, and pin a service', async ({ browser, request }) 
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'Pinned services' })).toBeVisible();
 });
+
+test('share a view, write a machine runbook, and end the status page', async ({ browser, request }) => {
+  const maya = person('maya');
+  const send = await connectMachine(request, maya);
+  await send('/services/health', { service_name: 'api', running: false });
+  const page = await openAs(browser, maya);
+
+  await page.goto('/dashboard/monitoring');
+  await page.getByRole('group', { name: 'Time range' }).getByRole('button', { name: '24h' }).click();
+  await page.getByRole('button', { name: 'Save this view' }).click();
+  await page.getByLabel('View name').fill('Last day');
+  await page.getByLabel('Share with the workspace').check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Shared: Last day/ })).toBeVisible();
+  // Another browser of the same person has no local storage from this one.
+  const elsewhere = await openAs(browser, maya);
+  await elsewhere.goto('/dashboard/monitoring');
+  await elsewhere.getByRole('button', { name: /Last day/ }).first().click();
+  await expect(elsewhere).toHaveURL(/range=24h/);
+
+  await page.goto('/dashboard/devices');
+  await page.getByRole('button', { name: 'Runbook for Web server' }).click();
+  await page.getByRole('button', { name: 'Write a runbook' }).click();
+  await page.getByLabel('Instructions').fill('- [ ] Check the power');
+  await page.getByRole('button', { name: 'Save runbook' }).click();
+  await expect(page.getByText('Runbook saved.')).toBeVisible();
+  await page.goto('/dashboard/alerts');
+  await expect(page.getByLabel('Check the power')).toBeVisible();
+
+  await page.goto('/dashboard/settings');
+  await page.getByRole('checkbox', { name: /^api/ }).check();
+  await page.getByLabel('Ends on').fill('2020-01-01T10:00');
+  await page.getByRole('button', { name: 'Publish page' }).click();
+  await expect(page.getByText('Choose an end date in the future')).toBeVisible();
+  await page.getByLabel('Ends on').fill('2099-01-01T10:00');
+  await page.getByRole('button', { name: 'Publish page' }).click();
+  await expect(page.getByRole('link', { name: /\/status\// })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Ends on')).toHaveValue('2099-01-01T10:00');
+});

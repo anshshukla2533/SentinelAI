@@ -6,11 +6,31 @@ import { ServiceTable } from '../../components/device';
 import { MachineSetup } from '../../components/device/MachineRegistrationPanel';
 import { ReportingStrip, StripLegend } from '../../components/monitoring';
 import { errorMessage, fullTime, relativeTime } from '../../format';
+import { Runbook } from '../../components/common/Runbook';
+import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
-import { reactivateMachine, revokeMachine, rotateMachineKey } from '../../services/machines';
+import { reactivateMachine, revokeMachine, rotateMachineKey, saveMachineRunbook } from '../../services/machines';
 import type { MachineCreateResponse, MachineRecord } from '../../types';
 import { useWorkspace } from '../../workspace';
 import { useWorkspaceFilter } from '../../workspaceFilter';
+
+function MachineRunbook({ machine, onClose }: { machine: MachineRecord; onClose: () => void }) {
+  const { data, error, refresh } = useApi<{ runbook: string | null }>(`/machines/${machine.id}/runbook`);
+  const done = <button type="button" className="btn btn-small" onClick={onClose}>Close</button>;
+  if (!data) return <Panel title={`Runbook for ${machine.name}`} action={done}>{error ? <Notice tone="error">{error}</Notice> : <Skeleton rows={2} />}</Panel>;
+  return (
+    <Runbook
+      title={`Runbook for ${machine.name}`}
+      description="What to do when this machine stops reporting. Services without their own runbook use it too."
+      text={data.runbook}
+      action={done}
+      onSave={async (text, token) => {
+        await saveMachineRunbook(machine.id, text, token);
+        refresh();
+      }}
+    />
+  );
+}
 
 export function DevicesPage() {
   const { getToken } = useAuth();
@@ -18,8 +38,10 @@ export function DevicesPage() {
   const { selectedMachineId } = useWorkspaceFilter();
   const { machines, services, activity, loading, refresh } = useWorkspaceData();
   const [issued, setIssued] = useState<MachineCreateResponse | null>(null);
+  const [runbookId, setRunbookId] = useState('');
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
+  const runbookOf = machines.find((machine) => machine.id === runbookId);
   const visible = machines.filter((machine) => !selectedMachineId || machine.id === selectedMachineId);
 
   const run = async (machine: MachineRecord, action: () => Promise<void>) => {
@@ -58,6 +80,8 @@ export function DevicesPage() {
         </Panel>
       ) : null}
 
+      {runbookOf ? <MachineRunbook key={runbookOf.id} machine={runbookOf} onClose={() => setRunbookId('')} /> : null}
+
       <section className="panel">
         {loading && !machines.length ? <Skeleton /> : null}
         {!loading && !machines.length ? <EmptyState title="No machines registered" action={canManage ? <Link to="/dashboard/add-system" className="btn btn-primary">Add machine</Link> : undefined} /> : null}
@@ -71,8 +95,9 @@ export function DevicesPage() {
                   </div>
                   <div><StatusBadge status={machine.connection_status} /><p className="text-[0.8125rem] text-muted" title={fullTime(machine.last_seen_at)}>Seen {relativeTime(machine.last_seen_at)}</p></div>
                   <ReportingStrip slots={activity?.machines[machine.id]} name={machine.name} />
-                  {canManage ? <div className="flex flex-wrap gap-2 lg:justify-end">
-                    {machine.status === 'revoked' ? (
+                  <div className="flex flex-wrap gap-2 lg:justify-end">
+                    <button type="button" className="btn btn-small" aria-label={`Runbook for ${machine.name}`} onClick={() => { setRunbookId(machine.id); window.scrollTo({ top: 0 }); }}>Runbook</button>
+                    {!canManage ? null : machine.status === 'revoked' ? (
                       <button type="button" className="btn btn-small" disabled={busyId === machine.id} onClick={() => issue(machine, reactivateMachine)}>Reactivate</button>
                     ) : (
                       <>
@@ -80,7 +105,7 @@ export function DevicesPage() {
                         <ConfirmButton label="Revoke" confirmLabel="Revoke access now" disabled={busyId === machine.id} onConfirm={() => revoke(machine)} />
                       </>
                     )}
-                  </div> : null}
+                  </div>
                 </li>
               ))}
             </ul>

@@ -68,7 +68,7 @@ Automatic incident creation when services become unhealthy.
 - Offline incidents when a machine stops reporting, resolved when it returns
 - Timeline with status changes, severity changes, and notes
 - Maintenance windows that silence new incidents during planned work
-- Runbook per service, with steps to check off in each incident. Alerts include it.
+- Runbook per service or machine, with steps to check off in each incident. Alerts include it.
 - Export of an incident as a Markdown report, with room for the cause and the follow-up
 
 ---
@@ -78,13 +78,14 @@ Automatic incident creation when services become unhealthy.
 - Optional check per service: the backend opens an `https://`, `http://`, or `tcp://host:port` address every minute
 - Uptime for 24 hours and 7 days, response times, and a warning 14 days before a certificate ends
 - Two failures in a row open an incident; maintenance windows pause the check
-- Public status page with only the services you choose and the updates you publish
+- Public status page with only the services you choose and the updates you publish, and an optional end date
 
 ---
 
 ### Saved views
 
-- Save filters on Incidents, Logs, and Risk reports, and pin services to the overview. Both are kept in the browser.
+- Save filters on Incidents, Metrics, Logs, and Risk reports, for yourself or for the whole workspace
+- Pin services to the overview. Pins and private views are kept in the browser.
 
 ---
 

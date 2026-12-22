@@ -108,13 +108,15 @@ export function DocsPage() {
             </ul>
             <p>CPU, memory, and disk limits start at 90%. To change them for one service, open it from Machines and edit its alert limits. A limit of 100 turns that check off, which suits machines that are meant to run at full load. You can also ignore a number of error logs, or shorten how far ahead a rising trend counts.</p>
             <p>Write a runbook on the service page. It appears in every incident and alert, and lines that start with <code>- [ ]</code> become steps to check off. Afterwards, download the incident as a report with its timeline, metrics, and logs.</p>
+            <p>A machine can have a runbook too, on the Machines page. It is used when the machine stops reporting, and for its services without their own.</p>
+            <p>To reuse filters on Incidents, Metrics, Logs, or Risk reports, choose <strong>Save this view</strong>. Share it to show it to everyone in the workspace.</p>
             <p>Add notes to record what you found. Before planned work, schedule maintenance in Settings to silence new incidents.</p>
           </Section>
 
           <Section id="uptime">
             <p>On a service page, add an address such as <code>https://example.com/health</code>, or <code>tcp://example.com:5432</code> for a port. The Sentinel server opens it every minute, so you notice outages that the agent on the machine cannot see. An HTTP status of 400 or higher counts as a failure. Redirects count as an answer and are not followed.</p>
             <p>In production, private addresses are refused unless the backend sets <code>SENTINEL_ALLOW_PRIVATE_CHECKS=true</code>. Checks pause during maintenance and do not lower the uptime.</p>
-            <p>To show the status to customers, choose services under <strong>Public status page</strong> in Settings and give each a public name. Visitors see only those names, their status and uptime, and notes you mark as public.</p>
+            <p>To show the status to customers, choose services under <strong>Public status page</strong> in Settings and give each a public name. Set an end date to have the page turn itself off. Visitors see only those names, their status and uptime, and notes you mark as public.</p>
           </Section>
 
           <Section id="notifications">

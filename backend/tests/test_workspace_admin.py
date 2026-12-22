@@ -75,6 +75,8 @@ def test_create_and_delete_workspace(client, user_factory, machine_factory, join
     page = {"title": "S", "enabled": True, "services": [{"id": service_id, "name": "S"}]}
     assert client.put("/status-page", json=page, headers=headers).status_code == 200
     assert client.post("/maintenance-windows", json=window, headers=headers).status_code == 201
+    view = {"path": "/dashboard/logs", "name": "Errors", "search": "level=error"}
+    assert client.post("/views", json=view, headers=headers).status_code == 201
 
     def rows():
         with SessionLocal() as db:

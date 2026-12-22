@@ -1,16 +1,25 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Field, Notice, Panel, Skeleton } from '../../components/common';
+import { fullTime, parseDate } from '../../format';
 import { useAction } from '../../hooks/useAction';
 import { useApi } from '../../hooks/useApi';
 import { saveStatusPage } from '../../services/services';
 import type { ServiceSummary, StatusPageRecord } from '../../types';
 import { useWorkspace } from '../../workspace';
 
+/** The value a date and time input needs, in the time zone of this browser. */
+function localTime(value: string | null) {
+  if (!value) return '';
+  const date = parseDate(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 function StatusPageForm({ page, services, onSaved }: { page: StatusPageRecord; services: ServiceSummary[]; onSaved: () => void }) {
   const { busy, feedback, run } = useAction();
   const [title, setTitle] = useState(page.title);
   const [slug, setSlug] = useState(page.slug ?? '');
+  const [ends, setEnds] = useState(() => localTime(page.expires_at));
   const [names, setNames] = useState<Record<number, string>>(() => Object.fromEntries(page.services.map((item) => [item.id, item.name])));
   const chosen = services.filter((service) => names[service.id] !== undefined);
 
@@ -21,7 +30,7 @@ function StatusPageForm({ page, services, onSaved }: { page: StatusPageRecord; s
     setNames(next);
   };
   const save = (enabled: boolean) => void run(async (token) => {
-    const saved = await saveStatusPage({ title, slug: slug.trim() || null, enabled, services: chosen.map((service) => ({ id: service.id, name: names[service.id] })) }, token);
+    const saved = await saveStatusPage({ title, slug: slug.trim() || null, enabled, expires_at: ends ? new Date(ends).toISOString() : null, services: chosen.map((service) => ({ id: service.id, name: names[service.id] })) }, token);
     setSlug(saved.slug ?? '');
     onSaved();
     return { tone: 'success', text: enabled ? 'The page is public. Changes can take 15 seconds to show.' : 'The page is off. Its address no longer works.' };
@@ -30,10 +39,11 @@ function StatusPageForm({ page, services, onSaved }: { page: StatusPageRecord; s
   return (
     <form onSubmit={(event) => { event.preventDefault(); save(true); }}>
       {feedback ? <Notice tone={feedback.tone}>{feedback.text}</Notice> : null}
-      {page.enabled ? <p className="mb-4 break-all text-sm">Public at <Link to={`/status/${page.slug}`} className="link">{`${window.location.origin}/status/${page.slug}`}</Link></p> : null}
+      {page.enabled && page.expired ? <Notice tone="warning">This page ended on {fullTime(page.expires_at)}. Choose a new end date to publish it again.</Notice> : page.enabled ? <p className="mb-4 break-all text-sm">Public at <Link to={`/status/${page.slug}`} className="link">{`${window.location.origin}/status/${page.slug}`}</Link></p> : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Page title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} required />
         <Field label="Page address" value={slug} onChange={(event) => setSlug(event.target.value)} maxLength={64} placeholder="acme" autoComplete="off" hint="After /status/. Leave empty for one that is hard to guess." />
+        <Field label="Ends on" type="datetime-local" value={ends} onChange={(event) => setEnds(event.target.value)} hint="The page turns itself off then. Leave empty to keep it public." />
       </div>
       <fieldset className="mt-4">
         <legend className="text-sm font-semibold">Services to show</legend>
@@ -69,7 +79,7 @@ export function StatusPageSettings() {
       {error ? <Notice tone="error">{error}</Notice> : null}
       {!page.data || (canManage && !services.data) ? (error ? null : <Skeleton rows={2} />) : canManage ? (
         <StatusPageForm page={page.data} services={services.data ?? []} onSaved={page.refresh} />
-      ) : page.data.enabled ? <Link to={`/status/${page.data.slug}`} className="link break-all text-sm">{`${window.location.origin}/status/${page.data.slug}`}</Link> : <p className="text-sm text-muted">The page is off.</p>}
+      ) : page.data.enabled && !page.data.expired ? <Link to={`/status/${page.data.slug}`} className="link break-all text-sm">{`${window.location.origin}/status/${page.data.slug}`}</Link> : <p className="text-sm text-muted">The page is off.</p>}
     </Panel>
   );
 }

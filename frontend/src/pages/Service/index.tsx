@@ -8,11 +8,11 @@ import { fullTime, relativeTime, reportReasons } from '../../format';
 import { useAction } from '../../hooks/useAction';
 import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
-import { saveServiceLimits } from '../../services/services';
+import { saveRunbook, saveServiceLimits } from '../../services/services';
 import type { IncidentRecord, LogRecord, ReportRecord, ServiceDetail, ServiceLimits } from '../../types';
+import { Runbook } from '../../components/common/Runbook';
 import { useWatchlist } from '../../hooks/useWatchlist';
 import { useWorkspace } from '../../workspace';
-import { Runbook } from './Runbook';
 import { Uptime } from './Uptime';
 
 type LimitField = { key: keyof ServiceLimits; label: string; hint: string; min: number; max: number };
@@ -121,7 +121,7 @@ function ServiceView({ serviceId }: { serviceId: string }) {
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-2">
         <Uptime serviceId={service.id} onChange={() => { refresh(); refreshWorkspace(); }} />
-        <Runbook serviceId={service.id} text={service.runbook} onSaved={refresh} />
+        <Runbook description="What to do when this service fails. It appears in every incident and alert." text={service.runbook} onSave={async (text, token) => { await saveRunbook(service.id, text, token); refresh(); }} />
       </div>
 
       <Panel title="Alert limits" description={container ? undefined : 'Reaching a limit raises this service\'s risk or opens an incident.'}>

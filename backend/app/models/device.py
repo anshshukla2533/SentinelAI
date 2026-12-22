@@ -50,3 +50,5 @@ class Machine(Base):
     offline_since = Column(DateTime(timezone=True), nullable=True)
     # Sent by the agent. Null for agents from before versions were reported.
     agent_version = Column(String(40), nullable=True)
+    # For incidents about the machine itself, and for services without their own.
+    runbook = Column(Text, nullable=True)

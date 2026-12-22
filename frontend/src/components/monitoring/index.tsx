@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useApi } from '../../hooks/useApi';
 import { formatPercent, formatRate, parseDate, plural } from '../../format';
 import type { HistoryPoint, HistoryRecord } from '../../types';
@@ -50,7 +51,14 @@ const RANGES = [
 type Range = (typeof RANGES)[number]['value'];
 
 export function MetricHistory({ machineId, serviceName, compact }: { machineId?: string; serviceName?: string; compact?: boolean }) {
-  const [range, setRange] = useState<Range>('1h');
+  const [params, setParams] = useSearchParams();
+  const range = RANGES.find((item) => item.value === params.get('range'))?.value ?? '1h';
+  const setRange = (value: Range) => setParams((current) => {
+    const next = new URLSearchParams(current);
+    if (value === '1h') next.delete('range');
+    else next.set('range', value);
+    return next;
+  }, { replace: true });
   const scope = (machineId ? `&machine_id=${encodeURIComponent(machineId)}` : '') + (serviceName ? `&service_name=${encodeURIComponent(serviceName)}` : '');
   const { data, error, loading } = useApi<HistoryRecord>(`/metrics/history?range=${range}${scope}`, 30000);
 

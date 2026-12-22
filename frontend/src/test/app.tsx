@@ -41,7 +41,9 @@ export function fakeApi(role: Role, extra: Record<string, Handler> = {}) {
     'GET /services': [service],
     'GET /services/7': service,
     'GET /services/7/uptime': { check: null },
-    'GET /status-page': { title: 'Ops team', slug: null, enabled: false, services: [] },
+    'GET /status-page': { title: 'Ops team', slug: null, enabled: false, expires_at: null, expired: false, services: [] },
+    'GET /views': [],
+    'GET /machines/m1/runbook': { runbook: null },
     'GET /incidents': [incident],
     'GET /incidents/3/context': {
       incident, events: [], metrics: [], logs: [], report: null, window_start: now, window_end: now, runbook: null, steps: [], on_status_page: false,
