@@ -203,7 +203,7 @@ export function CodeBlock({ code, label }: { code: string; label: string }) {
           <span aria-live="polite">{status === 'copied' ? 'Copied' : status === 'failed' ? 'Select and copy' : 'Copy'}</span>
         </button>
       </div>
-      <pre className="overflow-x-auto p-4 text-[0.8125rem] leading-6"><code>{code}</code></pre>
+      <pre tabIndex={0} className="overflow-x-auto p-4 text-[0.8125rem] leading-6"><code>{code}</code></pre>
     </div>
   );
 }

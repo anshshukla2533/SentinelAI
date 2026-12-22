@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { vi } from 'vitest';
 import { AppRoutes } from '../routes/AppRoutes';
 import { ThemeProvider } from '../theme';
-import type { IncidentRecord, MachineRecord, ServiceDetail } from '../types';
+import type { IncidentRecord, MachineRecord, Role, ServiceDetail } from '../types';
 
 const now = new Date().toISOString();
 const limits = { cpu_limit: 90, memory_limit: 90, disk_limit: 90, ignored_errors: 0, forecast_hours: 168 };
@@ -25,7 +25,7 @@ type Handler = unknown | ((body: unknown) => unknown);
 export type Call = { method: string; path: string; body: unknown; headers: Headers };
 
 /** Answers by "METHOD /path", ignoring the query. Anything not listed fails like a real 404. */
-export function fakeApi(role: 'owner' | 'admin' | 'member', extra: Record<string, Handler> = {}) {
+export function fakeApi(role: Role, extra: Record<string, Handler> = {}) {
   const calls: Call[] = [];
   const answers: Record<string, Handler> = {
     'GET /me': { id: 1, email: 'maya@example.com' },
@@ -35,6 +35,7 @@ export function fakeApi(role: 'owner' | 'admin' | 'member', extra: Record<string
       { user_id: 2, email: 'sam@example.com', role: 'member', joined_at: now },
     ],
     'GET /organizations/current/invitations': [],
+    'GET /organizations/current/audit': [{ id: 1, actor: 'sam@example.com', message: 'Added machine Web server', created_at: now }],
     'GET /machines': [machine],
     'GET /machines/activity': { start: now, bucket_seconds: 60, machines: {} },
     'GET /services': [service],

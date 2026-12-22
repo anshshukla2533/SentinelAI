@@ -1,5 +1,7 @@
 import hashlib
+import re
 import secrets
+from uuid import uuid4
 
 from fastapi import BackgroundTasks, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
@@ -13,6 +15,7 @@ from .offline import mark_recovered
 
 # Must stay well below SENTINEL_OFFLINE_AFTER, or live machines look offline.
 HEARTBEAT_WRITE_SECONDS = 10
+AGENT_VERSION_PATTERN = re.compile(r"[0-9A-Za-z.+-]{1,40}")
 PLACEHOLDER_EMAIL_DOMAIN = "@clerk.sentinel.local"
 
 
@@ -65,6 +68,31 @@ def membership_role(db: Session, user_id: int, organization_id: str) -> str | No
     )
 
 
+def _ensure_default_workspace(db: Session, user: User) -> None:
+    """Everyone has at least one workspace. Never re-add someone to one they left or gave away."""
+    if user.default_organization_id and membership_role(db, user.id, user.default_organization_id):
+        return
+
+    memberships = (
+        db.query(OrganizationMember)
+        .filter(OrganizationMember.user_id == user.id)
+        .order_by(OrganizationMember.id)
+        .all()
+    )
+    memberships.sort(key=lambda item: item.role != "owner")
+    if memberships:
+        user.default_organization_id = memberships[0].organization_id
+        return
+
+    organization_id = f"user_{user.id}"
+    if db.get(Organization, organization_id) is not None:
+        organization_id = f"org_{uuid4().hex}"
+    db.add(Organization(id=organization_id, name=f"{user.email}'s workspace"))
+    db.flush()
+    db.add(OrganizationMember(organization_id=organization_id, user_id=user.id, role="owner"))
+    user.default_organization_id = organization_id
+
+
 def _resolve_clerk_user(db: Session, claims: dict) -> User:
     clerk_user_id = claims.get("sub")
     if not isinstance(clerk_user_id, str) or not clerk_user_id:
@@ -92,22 +120,7 @@ def _resolve_clerk_user(db: Session, claims: dict) -> User:
     ):
         user.email = email
 
-    organization_id = f"user_{user.id}"
-    organization = db.query(Organization).filter(Organization.id == organization_id).first()
-
-    if organization is None:
-        organization = Organization(
-            id=organization_id,
-            name=f"{email}'s workspace",
-        )
-        db.add(organization)
-        db.flush()
-
-    if membership_role(db, user.id, organization_id) is None:
-        db.add(OrganizationMember(organization_id=organization_id, user_id=user.id, role="owner"))
-
-    if user.default_organization_id != organization.id:
-        user.default_organization_id = organization.id
+    _ensure_default_workspace(db, user)
 
     db.commit()
     db.refresh(user)
@@ -137,6 +150,12 @@ def get_current_user(
     user.workspace_role = membership_role(db, user.id, user.workspace_id)
     if user.workspace_role is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this workspace")
+    return user
+
+
+def require_editor(user: User = Depends(get_current_user)) -> User:
+    if user.workspace_role == "viewer":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your role can only view this workspace")
     return user
 
 
@@ -179,6 +198,7 @@ def get_agent_machine(
     background_tasks: BackgroundTasks,
     x_machine_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
+    x_agent_version: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> Machine:
     machine_key = x_machine_key or _extract_bearer_token(authorization)
@@ -201,6 +221,10 @@ def get_agent_machine(
 
     if mark_recovered(db, machine):
         background_tasks.add_task(deliver_pending)
+        updated = True
+
+    if x_agent_version and AGENT_VERSION_PATTERN.fullmatch(x_agent_version) and machine.agent_version != x_agent_version:
+        machine.agent_version = x_agent_version
         updated = True
 
     last_seen_at = as_utc(machine.last_seen_at)

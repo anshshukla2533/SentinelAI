@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .core import config
 from .core.time import as_utc, utcnow
 from .database import SessionLocal
+from .digest import queue_daily_digests
 from .incidents import auto_resolve, in_maintenance, raise_incident
 from .models import Machine
 from .notifications import deliver_pending
@@ -86,7 +87,7 @@ def mark_recovered(db: Session, machine: Machine, message: str = "Telemetry resu
 
 def run_background_checks(stop: threading.Event) -> None:
     while not stop.wait(config.BACKGROUND_INTERVAL_SECONDS):
-        for task in (check_offline_machines, deliver_pending):
+        for task in (check_offline_machines, queue_daily_digests, deliver_pending):
             try:
                 task()
             except Exception:

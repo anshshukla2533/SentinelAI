@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 
 from .core import config
 from .database import SessionLocal
-from .models import AnalysisReport, Incident, IncidentEvent, LogEntry, Metric, NotificationEvent
+from .models import AnalysisReport, AuditEvent, Incident, IncidentEvent, LogEntry, Metric, NotificationEvent
 
 BATCH_SIZE = 5000
 
@@ -26,6 +26,7 @@ RETENTION_TABLES = (
     ("reports", AnalysisReport, "REPORTS_RETENTION_DAYS", None),
     ("incidents", Incident, "INCIDENTS_RETENTION_DAYS", {"status": "resolved"}),
     ("notifications", NotificationEvent, "NOTIFICATIONS_RETENTION_DAYS", None),
+    ("audit", AuditEvent, "AUDIT_RETENTION_DAYS", None),
 )
 
 
@@ -95,14 +96,16 @@ def main(argv=None):
     parser.add_argument(
         "--check-offline",
         action="store_true",
-        help="Open incidents for machines that stopped reporting and send pending notifications.",
+        help="Open incidents for machines that stopped reporting, then send daily summaries and pending notifications.",
     )
     args = parser.parse_args(argv)
     if args.check_offline:
+        from .digest import queue_daily_digests
         from .notifications import deliver_pending
         from .offline import check_offline_machines
 
         print(f"Offline machines found: {check_offline_machines()}")
+        print(f"Daily summaries queued: {queue_daily_digests()}")
         print(f"Notifications sent: {deliver_pending()}")
         return 0
 

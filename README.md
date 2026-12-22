@@ -76,8 +76,10 @@ Automatic incident creation when services become unhealthy.
 - Invite people with a personal link that works once and expires after 7 days
 - **Member**: view everything, work on incidents, add notes
 - **Admin**: also manage machines, notification channels, and maintenance, and invite members
-- **Owner**: also invite admins, change roles, remove people, and rename the workspace
-- One account can belong to several workspaces and switch between them
+- **Owner**: also invite admins, change roles, remove people, and rename, transfer, or delete the workspace
+- **Viewer**: read everything, change nothing
+- One account can belong to several workspaces, create more, and switch between them
+- Admins see who changed roles, machines, channels, and limits under Activity
 - Incidents can be assigned to a person
 
 ---
@@ -86,7 +88,7 @@ Automatic incident creation when services become unhealthy.
 
 - Email, Slack, Discord, and webhook channels, managed in Settings
 - One message when an incident opens, gets worse, or resolves, not one per check
-- Minimum severity and event choice per channel, a test button, and delivery status
+- Minimum severity and event choice per channel, a test button, delivery status, and an optional daily summary
 - Failed deliveries are retried up to five times
 
 ---
@@ -185,7 +187,7 @@ Copy `backend/.env.example` to `backend/.env`. Key values:
 | `SENTINEL_CLERK_JWKS_URL` | Optional custom Clerk JWKS URL |
 | `SENTINEL_CLERK_AUDIENCE` | Optional expected Clerk token audience |
 | `SENTINEL_ALLOWED_ORIGINS` | Comma-separated browser origins; required in production |
-| `SENTINEL_SMTP_HOST`, `SENTINEL_SMTP_PORT`, `SENTINEL_SMTP_USER`, `SENTINEL_SMTP_PASSWORD`, `SENTINEL_SMTP_FROM`, `SENTINEL_SMTP_TLS`, `SENTINEL_SMTP_TIMEOUT` | SMTP settings for email channels and agent report emails |
+| `SENTINEL_SMTP_HOST`, `SENTINEL_SMTP_PORT`, `SENTINEL_SMTP_USER`, `SENTINEL_SMTP_PASSWORD`, `SENTINEL_SMTP_FROM`, `SENTINEL_SMTP_TLS`, `SENTINEL_SMTP_TIMEOUT` | SMTP settings for email channels |
 | `SENTINEL_METRICS_RETENTION_DAYS`, `SENTINEL_LOGS_RETENTION_DAYS`, `SENTINEL_REPORTS_RETENTION_DAYS`, `SENTINEL_INCIDENTS_RETENTION_DAYS` | Cleanup retention in days |
 | `SENTINEL_CLEANUP_ON_STARTUP` | Run cleanup once at startup (default `false`) |
 | `SENTINEL_MIGRATE_ON_STARTUP` | Migrate the database when the backend starts (default `true`); the deploy stack runs `python -m app.migrations` instead |
@@ -240,6 +242,7 @@ Old rows are deleted by a standalone cleanup command. Retention defaults are in 
 | `SENTINEL_REPORTS_RETENTION_DAYS` | 30 | analysis reports |
 | `SENTINEL_INCIDENTS_RETENTION_DAYS` | 180 | resolved incidents only |
 | `SENTINEL_NOTIFICATIONS_RETENTION_DAYS` | 30 | notification delivery history |
+| `SENTINEL_AUDIT_RETENTION_DAYS` | 365 | workspace activity |
 
 Set a value to `0` to skip cleanup for that table. Test the command with `--dry-run` first:
 
@@ -255,7 +258,9 @@ On Linux/macOS, add a daily cron job. On Windows, add a daily Task Scheduler tas
 
 Offline detection and notification delivery run in a background thread of the backend. To run them from a scheduler instead, set `SENTINEL_BACKGROUND_CHECKS=false` and run `python -m app.maintenance --check-offline` every minute.
 
-Report emails run in a background task after the analysis request completes. The backend stores `notification_sent` and `notification_error` when sending finishes. SMTP settings are read from `SENTINEL_SMTP_*` variables, including `SENTINEL_SMTP_TIMEOUT` (default 10 seconds). If `SENTINEL_SMTP_HOST` is not set, the report records `SMTP is not configured` and the request still succeeds.
+Older agents can still set `SENTINEL_NOTIFICATION_TARGET`, and the backend keeps sending those report emails. New agents ignore it: add an email channel in Settings instead. Both use the `SENTINEL_SMTP_*` variables. If `SENTINEL_SMTP_HOST` is not set, the delivery records `SMTP is not configured` and nothing else fails.
+
+When you change `agent/agent.py`, raise `AGENT_VERSION` in it. Machines with another version are then marked as having an update available. `scripts/load_test.py` measures how much telemetry one backend can take.
 
 Backend logs include a request id, HTTP method, path, status code, and duration. Set `SENTINEL_LOG_LEVEL` to change the log level.
 
@@ -281,6 +286,16 @@ npm run build
 ```
 
 Frontend tests run the app in a simulated browser with a fake API (`src/test/app.tsx`), including accessibility checks for each main page. They need Node.js 22.12+.
+
+Browser tests start the real backend with a temporary database and a local stand-in for Clerk:
+
+```bash
+cd frontend
+npx playwright install chromium   # once
+npm run test:e2e
+```
+
+They use `backend/.venv`; set `SENTINEL_PYTHON` to use another Python. Ports 3100 and 8100 must be free.
 
 GitHub Actions runs these checks in `.github/workflows/ci.yml`, including a PostgreSQL-backed backend test run, dependency audits, and a start of the full deploy stack.
 

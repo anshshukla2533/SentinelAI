@@ -1,0 +1,120 @@
+import { expect, test } from '@playwright/test';
+import { agent, connectMachine, openAs, person } from './helpers';
+
+test('connect a machine and see its data', async ({ browser, request }) => {
+  const page = await openAs(browser, person('maya'));
+  await page.goto('/dashboard/add-system');
+  await page.getByLabel(/name/i).first().fill('Web server');
+  await page.getByLabel(/hostname/i).fill('web-01');
+  await page.getByRole('button', { name: /register|add|create/i }).last().click();
+  const command = page.locator('pre').filter({ hasText: 'SENTINEL_MACHINE_CODE' }).first();
+  const code = (await command.textContent())?.match(/SENTINEL_MACHINE_CODE=['"]?([^'"\s]+)/)?.[1];
+  expect(code).toBeTruthy();
+
+  const send = agent(request, code!);
+  await send('/metrics', { service_name: 'web-01', cpu: 42, memory: 51, disk: 60 });
+  await page.goto('/dashboard/devices');
+  await page.getByRole('link', { name: 'web-01' }).click();
+  await expect(page.getByRole('heading', { name: 'web-01' })).toBeVisible();
+  await expect(page.getByLabel('Disk limit (%)')).toHaveValue('90');
+});
+
+test('work on an incident, then raise the limit that caused it', async ({ browser, request }) => {
+  const maya = person('maya');
+  const send = await connectMachine(request, maya);
+  const busy = { service_name: 'worker', process_name: 'worker', running: true, process_cpu: 240, process_memory: 5 };
+  await send('/services/health', busy);
+  const page = await openAs(browser, maya);
+  await page.goto('/dashboard/alerts');
+  await page.getByLabel('Add a note').fill('Nightly import');
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await expect(page.getByText(`Note by ${maya}@example.com`)).toBeVisible();
+
+  await page.getByRole('link', { name: 'Open service' }).click();
+  await page.getByLabel('CPU limit (%)').fill('100');
+  await page.getByRole('button', { name: 'Save limits' }).click();
+  await expect(page.getByText(/Limits saved/)).toBeVisible();
+  expect((await send('/services/health', busy)).status).toBe('healthy');
+  await page.reload();
+  await expect(page.locator('main').getByText('Resolved')).toBeVisible();
+});
+
+test('open the incident behind a log entry', async ({ browser, request }) => {
+  const maya = person('maya');
+  const send = await connectMachine(request, maya);
+  await send('/services/health', { service_name: 'api', running: false });
+  // Times have one-second precision in SQLite, and the log must come after the incident.
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  await send('/logs', { service_name: 'api', level: 'error', message: 'connection refused' });
+  const page = await openAs(browser, maya);
+  await page.goto('/dashboard/logs');
+  await page.getByRole('link', { name: 'Open the incident' }).click();
+  await expect(page.getByRole('heading', { name: 'api is not running' })).toBeVisible();
+});
+
+test('invite someone, hand over ownership, and leave', async ({ browser, request }) => {
+  const [maya, sam, eve] = [person('maya'), person('sam'), person('eve')];
+  await connectMachine(request, maya);
+  const owner = await openAs(browser, maya);
+  await owner.goto('/dashboard/team');
+  await owner.getByLabel('Email address').fill(`${sam}@example.com`);
+  await owner.getByRole('button', { name: 'Create invitation' }).click();
+  const link = (await owner.locator('pre').textContent())!.trim();
+
+  const stranger = await openAs(browser, eve);
+  await stranger.goto(link);
+  await expect(stranger.getByText(/for another address/)).toBeVisible();
+
+  // Sam opens the link signed out, and the invitation is still there after signing in.
+  const guest = await openAs(browser, '');
+  await guest.goto(link);
+  await guest.getByRole('link', { name: 'Log in', exact: true }).click();
+  await expect(guest.getByText('Clerk sign-in form')).toBeVisible();
+  await guest.evaluate((name) => localStorage.setItem('e2e-user', name), sam);
+  await guest.reload();
+  await guest.getByRole('button', { name: 'Join workspace' }).click();
+  await expect(guest.locator('main').getByText('Web server').first()).toBeVisible();
+  await expect(guest.getByRole('link', { name: 'Add machine' })).toHaveCount(0);
+
+  await owner.reload();
+  await owner.getByRole('button', { name: 'Make owner' }).click();
+  await owner.getByRole('button', { name: 'Give up ownership' }).click();
+  await expect(owner.getByText(/You are an admin/)).toBeVisible();
+  await owner.getByRole('button', { name: 'Leave workspace' }).click();
+  await owner.getByRole('button', { name: 'Leave now' }).click();
+  await expect(owner.getByText('Connect your first machine')).toBeVisible();
+  // Signing in again does not bring the former owner back.
+  await owner.reload();
+  await expect(owner.getByText('Connect your first machine')).toBeVisible();
+
+  await guest.goto('/dashboard/team');
+  await expect(guest.getByText('Left the workspace')).toBeVisible();
+});
+
+test('create a workspace, switch, and delete it', async ({ browser, request }) => {
+  const maya = person('maya');
+  await connectMachine(request, maya);
+  const page = await openAs(browser, maya);
+  await page.goto('/dashboard/settings');
+  await page.getByLabel('New workspace name').fill('Staging');
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(page.getByText('Connect your first machine')).toBeVisible();
+  await expect(page.getByLabel('Workspace').first().locator('option:checked')).toHaveText('Staging');
+
+  await page.goto('/dashboard/settings');
+  await page.getByRole('button', { name: 'Delete workspace…' }).click();
+  await page.getByLabel('Type "Staging" to confirm').fill('Staging');
+  await page.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(page.locator('main').getByText('Web server').first()).toBeVisible();
+});
+
+test('turn on a daily summary', async ({ browser }) => {
+  const page = await openAs(browser, person('maya'));
+  await page.goto('/dashboard/settings');
+  await page.getByRole('button', { name: 'Add channel' }).click();
+  await page.getByLabel('Name', { exact: true }).first().fill('Ops');
+  await page.getByLabel('Email address').fill('ops@example.com');
+  await page.getByRole('button', { name: 'Save channel' }).click();
+  await page.getByRole('button', { name: 'Send daily summary' }).click();
+  await expect(page.getByText(/· daily summary/)).toBeVisible();
+});

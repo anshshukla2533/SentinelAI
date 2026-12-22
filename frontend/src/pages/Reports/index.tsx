@@ -7,11 +7,13 @@ import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
 import { markReportNotificationSent } from '../../services/reports';
 import type { ReportRecord } from '../../types';
+import { useWorkspace } from '../../workspace';
 import { useWorkspaceFilter } from '../../workspaceFilter';
 
 function ReportDetail({ report, onChange }: { report: ReportRecord; onChange: () => void }) {
   const { getToken } = useAuth();
   const { machineName } = useWorkspaceData();
+  const { canEdit } = useWorkspace();
   const [error, setError] = useState('');
 
   const markSent = async () => {
@@ -59,7 +61,7 @@ function ReportDetail({ report, onChange }: { report: ReportRecord; onChange: ()
           <section>
             <h3 className="font-semibold">Agent email</h3>
             <p className="mt-2">{report.notification_sent ? 'Sent to' : 'Not sent to'} {report.notification_target}{report.notification_error ? `: ${report.notification_error}` : '.'}</p>
-            {report.notification_error && !report.notification_sent ? <button type="button" className="btn btn-small mt-2" onClick={() => void markSent()}>Mark as handled</button> : null}
+            {canEdit && report.notification_error && !report.notification_sent ? <button type="button" className="btn btn-small mt-2" onClick={() => void markSent()}>Mark as handled</button> : null}
             {error ? <div className="mt-3"><Notice tone="error">{error}</Notice></div> : null}
           </section>
         ) : null}

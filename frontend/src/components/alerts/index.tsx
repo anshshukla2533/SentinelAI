@@ -59,6 +59,7 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
   const { getToken } = useAuth();
   const { machineName, members, refresh: refreshWorkspace } = useWorkspaceData();
   const { data: context, error, refresh } = useApi<IncidentContext>(`/incidents/${incidentId}/context`, 15000);
+  const { canEdit } = useWorkspace();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -106,7 +107,7 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
           </span>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {incident.status === 'resolved' ? (
+          {!canEdit ? null : incident.status === 'resolved' ? (
             <button type="button" className="btn" disabled={busy} onClick={() => setStatus('open')}>Reopen</button>
           ) : (
             <>
@@ -121,12 +122,12 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
               Assigned to
               <select
                 className="input w-auto min-w-0"
-                disabled={busy}
+                disabled={busy || !canEdit}
                 value={incident.assignee_user_id ?? ''}
                 onChange={(event) => { const userId = Number(event.target.value) || null; void run((token) => assignIncident(incidentId, userId, token), 'Unable to assign the incident'); }}
               >
                 <option value="">Nobody</option>
-                {members.map((member) => <option key={member.user_id} value={member.user_id}>{member.email}</option>)}
+                {members.filter((member) => member.role !== 'viewer' || member.user_id === incident.assignee_user_id).map((member) => <option key={member.user_id} value={member.user_id}>{member.email}</option>)}
               </select>
             </label>
           ) : null}
@@ -148,11 +149,11 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
           ))}
           {events.length === 0 ? <li className="text-sm text-muted">This incident was opened before timelines were recorded.</li> : null}
         </ol>
-        <form onSubmit={(event) => void submitNote(event)} className="mt-4 border-t border-line pt-4">
+        {canEdit ? <form onSubmit={(event) => void submitNote(event)} className="mt-4 border-t border-line pt-4">
           <label htmlFor="incident-note" className="mb-1.5 block text-sm font-semibold">Add a note</label>
           <textarea id="incident-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} rows={2} placeholder="What did you find or change?" className="input" />
           <button type="submit" disabled={busy || !note.trim()} className="btn mt-2">Save note</button>
-        </form>
+        </form> : null}
       </section>
 
       {report ? (
@@ -180,7 +181,7 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
         <h3 className="px-4 pt-4 font-semibold">Logs from this period</h3>
         {logs.length ? (
           <>
-            <div className="mt-2 max-h-96 overflow-auto"><LogTable logs={logs.slice(0, 50)} /></div>
+            <div className="mt-2 max-h-96 overflow-auto" tabIndex={0}><LogTable logs={logs.slice(0, 50)} /></div>
             <p className="border-t border-line px-4 py-3 text-sm text-muted">Showing {Math.min(50, logs.length)} of {context.logs_count}.</p>
           </>
         ) : <p className="p-4 text-sm text-muted">No logs were received around this incident.</p>}

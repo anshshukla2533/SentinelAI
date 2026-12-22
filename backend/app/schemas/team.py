@@ -4,8 +4,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from .alert import EMAIL_PATTERN
 
-# Each workspace has exactly one owner, so the owner role is never assigned.
-AssignableRole = Literal["admin", "member"]
+# Each workspace has exactly one owner. That role moves only by transferring ownership.
+AssignableRole = Literal["admin", "member", "viewer"]
 
 
 class InvitationCreate(BaseModel):
@@ -27,6 +27,15 @@ class InvitationToken(BaseModel):
 
 class MemberRoleUpdate(BaseModel):
     role: AssignableRole
+
+
+class OwnershipTransfer(BaseModel):
+    user_id: int
+
+
+class WorkspaceDelete(BaseModel):
+    # Typed by the owner, so that nobody deletes the wrong workspace.
+    name: str = Field(max_length=120)
 
 
 class AssigneeUpdate(BaseModel):

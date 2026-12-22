@@ -85,6 +85,7 @@ export function DocsPage() {
               <li><code>SENTINEL_WATCH_CONTAINERS=all</code> also checks Docker containers.</li>
               <li><code>SENTINEL_CHECK_INTERVAL=10</code> sets the seconds between reports.</li>
             </ul>
+            <p>Machines shows each agent's version. To update one, download <a className="link" href={`${API_BASE_URL}/downloads/agent/agent.py`}>agent.py</a> again, replace the old file, and restart it. The machine code stays the same.</p>
             <p>Lost a code? Issue a new one from Machines. The old code stops working immediately. Revoking a machine blocks it until you reactivate it.</p>
           </Section>
 
@@ -106,21 +107,23 @@ export function DocsPage() {
 
           <Section id="notifications">
             <p>Add email, Slack, Discord, or webhook channels in Settings, then send a test. A message goes out when an incident opens, becomes more severe, or resolves. Repeated checks of the same problem do not send more messages. Failed deliveries are tried up to five times.</p>
+            <p>A channel can also get a summary every 24 hours, with the incidents still open, the highest risk, and machines that stopped reporting.</p>
             <p>Email also needs the <code>SENTINEL_SMTP_*</code> settings on the backend.</p>
           </Section>
 
           <Section id="teams">
             <p>Open <strong>Team</strong> to invite someone. They get a personal link that works once, for the invited email address only, and expires after 7 days. If the backend has email set up, the link is sent for you. Otherwise, send it yourself.</p>
             <ul className="list-disc space-y-2 pl-5">
-              <li><strong>Members</strong> see everything, work on incidents, and add notes.</li>
+              <li><strong>Viewers</strong> see everything, but change nothing.</li>
+              <li><strong>Members</strong> also work on incidents and add notes.</li>
               <li><strong>Admins</strong> also manage machines, notification channels, and maintenance, and invite members.</li>
-              <li><strong>The owner</strong> also invites admins, changes roles, removes people, and renames the workspace.</li>
+              <li><strong>The owner</strong> also invites admins, changes roles, removes people, and renames, transfers, or deletes the workspace.</li>
             </ul>
-            <p>Everyone keeps their own workspace and switches between workspaces in the menu. Machines keep reporting when the person who added them leaves.</p>
+            <p>You can belong to several workspaces and switch between them in the menu. Create more in Settings. Machines keep reporting when the person who added them leaves. Admins see recent changes under Activity on the Team page.</p>
           </Section>
 
           <Section id="api">
-            <div className="panel overflow-x-auto">
+            <div className="panel overflow-x-auto" tabIndex={0}>
               <table className="data-table">
                 <thead><tr><th>Method</th><th>Path</th><th>Purpose</th><th>Access</th></tr></thead>
                 <tbody>{ENDPOINTS.map(([method, path, purpose, access]) => <tr key={method + path}><td className="font-mono">{method}</td><td className="whitespace-nowrap font-mono">{path}</td><td>{purpose}</td><td className="whitespace-nowrap text-muted">{access}</td></tr>)}</tbody>

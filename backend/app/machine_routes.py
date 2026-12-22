@@ -1,5 +1,7 @@
 """Routes for machines, their codes, and agent downloads."""
 
+import re
+from functools import lru_cache
 from pathlib import Path
 from uuid import UUID
 
@@ -7,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
+from .audit import record
 from .auth import (
     create_machine_api_key,
     get_agent_machine,
@@ -16,7 +19,6 @@ from .auth import (
     require_admin,
 )
 from .core.time import utcnow
-from .database import SessionLocal
 from .models import Machine, Organization, User
 from .offline import connection_status, mark_recovered
 from .schemas import MachineCreate, MachineCreateResponse
@@ -32,6 +34,17 @@ DOWNLOADABLE_AGENT_FILES = {
 }
 
 
+@lru_cache(maxsize=1)
+def current_agent_version() -> str | None:
+    """The version of the agent this server hands out."""
+    try:
+        source = DOWNLOADABLE_AGENT_FILES["agent.py"].read_text(encoding="utf-8")
+    except OSError:
+        return None
+    match = re.search(r'^AGENT_VERSION = "([^"]+)"', source, re.MULTILINE)
+    return match.group(1) if match else None
+
+
 def serialize_machine(machine: Machine):
     return {
         "id": machine.id,
@@ -45,6 +58,9 @@ def serialize_machine(machine: Machine):
         "offline_since": machine.offline_since,
         "last_seen_at": machine.last_seen_at,
         "created_at": machine.created_at,
+        "agent_version": machine.agent_version,
+        # An agent that never connected is not outdated, it is not installed yet.
+        "agent_outdated": machine.last_seen_at is not None and machine.agent_version != current_agent_version(),
     }
 
 
@@ -70,162 +86,151 @@ def get_machines(
     current_user: User = Depends(get_current_user),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
 ):
-    db = SessionLocal()
-    try:
-        machines = (
-            db.query(Machine)
-            .filter(tenant_clause(Machine, current_user))
-            .order_by(Machine.created_at.desc(), Machine.id.desc())
-            .offset(offset)
-            .limit(limit)
-            .all()
-        )
-        return [serialize_machine(machine) for machine in machines]
-    finally:
-        db.close()
+    machines = (
+        db.query(Machine)
+        .filter(tenant_clause(Machine, current_user))
+        .order_by(Machine.created_at.desc(), Machine.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return [serialize_machine(machine) for machine in machines]
 
 
 @router.post("/machines", response_model=MachineCreateResponse)
 def create_machine(
     payload: MachineCreate,
     current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
 ):
-    db = SessionLocal()
-    try:
-        organization_id = current_user.workspace_id
-        existing_machine = (
-            db.query(Machine)
-            .filter(
-                Machine.organization_id == organization_id,
-                Machine.name == payload.name,
-                Machine.hostname == payload.hostname,
-            )
-            .first()
+    organization_id = current_user.workspace_id
+    existing_machine = (
+        db.query(Machine)
+        .filter(
+            Machine.organization_id == organization_id,
+            Machine.name == payload.name,
+            Machine.hostname == payload.hostname,
         )
-        if existing_machine is not None:
-            raise HTTPException(status_code=409, detail="Machine already exists")
+        .first()
+    )
+    if existing_machine is not None:
+        raise HTTPException(status_code=409, detail="Machine already exists")
 
-        machine_api_key = create_machine_api_key()
-        machine = Machine(
-            organization_id=organization_id,
-            created_by_user_id=current_user.id,
-            name=payload.name,
-            hostname=payload.hostname,
-            api_key_hash=hash_machine_api_key(machine_api_key),
-            key_prefix=machine_api_key[:19],
-            status="pending",
-        )
-        db.add(machine)
-        db.commit()
-        db.refresh(machine)
+    machine_api_key = create_machine_api_key()
+    machine = Machine(
+        organization_id=organization_id,
+        created_by_user_id=current_user.id,
+        name=payload.name,
+        hostname=payload.hostname,
+        api_key_hash=hash_machine_api_key(machine_api_key),
+        key_prefix=machine_api_key[:19],
+        status="pending",
+    )
+    db.add(machine)
+    record(db, current_user, f"Added machine {machine.name}")
+    db.commit()
+    db.refresh(machine)
 
-        return {
-            "machine": serialize_machine(machine),
-            "machine_api_key": machine_api_key,
-        }
-    finally:
-        db.close()
+    return {
+        "machine": serialize_machine(machine),
+        "machine_api_key": machine_api_key,
+    }
 
 
 @router.post("/machines/{machine_id}/rotate-key")
 def rotate_machine_key(
     machine_id: UUID,
     current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
 ):
-    db = SessionLocal()
-    try:
-        machine = (
-            db.query(Machine)
-            .filter(
-                Machine.id == machine_id,
-                tenant_clause(Machine, current_user),
-            )
-            .first()
+    machine = (
+        db.query(Machine)
+        .filter(
+            Machine.id == machine_id,
+            tenant_clause(Machine, current_user),
         )
-        if machine is None:
-            raise HTTPException(status_code=404, detail="Machine not found")
+        .first()
+    )
+    if machine is None:
+        raise HTTPException(status_code=404, detail="Machine not found")
 
-        if machine.status == "revoked":
-            raise HTTPException(
-                status_code=409,
-                detail="Machine is revoked. Reactivate it before issuing a new key.",
-            )
+    if machine.status == "revoked":
+        raise HTTPException(
+            status_code=409,
+            detail="Machine is revoked. Reactivate it before issuing a new key.",
+        )
 
-        new_machine_api_key = create_machine_api_key()
-        machine.api_key_hash = hash_machine_api_key(new_machine_api_key)
-        machine.key_prefix = new_machine_api_key[:19]
-        db.commit()
-        db.refresh(machine)
+    new_machine_api_key = create_machine_api_key()
+    machine.api_key_hash = hash_machine_api_key(new_machine_api_key)
+    machine.key_prefix = new_machine_api_key[:19]
+    record(db, current_user, f"Issued a new code for {machine.name}")
+    db.commit()
+    db.refresh(machine)
 
-        return {
-            "machine": serialize_machine(machine),
-            "machine_api_key": new_machine_api_key,
-        }
-    finally:
-        db.close()
+    return {
+        "machine": serialize_machine(machine),
+        "machine_api_key": new_machine_api_key,
+    }
 
 
 @router.post("/machines/{machine_id}/reactivate", response_model=MachineCreateResponse)
 def reactivate_machine(
     machine_id: UUID,
     current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
 ):
-    db = SessionLocal()
-    try:
-        machine = (
-            db.query(Machine)
-            .filter(
-                Machine.id == machine_id,
-                tenant_clause(Machine, current_user),
-            )
-            .first()
+    machine = (
+        db.query(Machine)
+        .filter(
+            Machine.id == machine_id,
+            tenant_clause(Machine, current_user),
         )
-        if machine is None:
-            raise HTTPException(status_code=404, detail="Machine not found")
+        .first()
+    )
+    if machine is None:
+        raise HTTPException(status_code=404, detail="Machine not found")
 
-        if machine.status != "revoked":
-            raise HTTPException(status_code=409, detail="Machine is not revoked")
+    if machine.status != "revoked":
+        raise HTTPException(status_code=409, detail="Machine is not revoked")
 
-        new_machine_api_key = create_machine_api_key()
-        machine.api_key_hash = hash_machine_api_key(new_machine_api_key)
-        machine.key_prefix = new_machine_api_key[:19]
-        machine.status = "pending"
-        db.commit()
-        db.refresh(machine)
+    new_machine_api_key = create_machine_api_key()
+    machine.api_key_hash = hash_machine_api_key(new_machine_api_key)
+    machine.key_prefix = new_machine_api_key[:19]
+    machine.status = "pending"
+    record(db, current_user, f"Reactivated machine {machine.name}")
+    db.commit()
+    db.refresh(machine)
 
-        return {
-            "machine": serialize_machine(machine),
-            "machine_api_key": new_machine_api_key,
-        }
-    finally:
-        db.close()
+    return {
+        "machine": serialize_machine(machine),
+        "machine_api_key": new_machine_api_key,
+    }
 
 
 @router.delete("/machines/{machine_id}")
 def revoke_machine(
     machine_id: UUID,
     current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
 ):
-    db = SessionLocal()
-    try:
-        machine = (
-            db.query(Machine)
-            .filter(
-                Machine.id == machine_id,
-                Machine.organization_id == current_user.workspace_id,
-            )
-            .first()
+    machine = (
+        db.query(Machine)
+        .filter(
+            Machine.id == machine_id,
+            Machine.organization_id == current_user.workspace_id,
         )
-        if machine is None:
-            raise HTTPException(status_code=404, detail="Machine not found")
+        .first()
+    )
+    if machine is None:
+        raise HTTPException(status_code=404, detail="Machine not found")
 
-        machine.status = "revoked"
-        mark_recovered(db, machine, "Machine was revoked.")
-        db.commit()
-        return {"message": "Machine revoked", "machine_id": machine.id}
-    finally:
-        db.close()
+    machine.status = "revoked"
+    mark_recovered(db, machine, "Machine was revoked.")
+    record(db, current_user, f"Revoked machine {machine.name}")
+    db.commit()
+    return {"message": "Machine revoked", "machine_id": machine.id}
 
 
 @router.get("/install-agent.sh")

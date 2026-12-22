@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from .auth import get_current_user, get_db, require_admin
+from .audit import record
+from .auth import get_current_user, get_db, require_admin, require_editor
 from .core.time import utcnow
 from .history import machine_activity, metric_history
 from .incidents import add_event
@@ -110,7 +111,7 @@ def search_workspace(
 def add_incident_note(
     incident_id: int,
     payload: IncidentNoteCreate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_editor),
     db: Session = Depends(get_db),
 ):
     incident = db.query(Incident).filter(Incident.id == incident_id, Incident.organization_id == user.workspace_id).first()
@@ -149,6 +150,7 @@ def create_maintenance_window(
         **payload.model_dump(),
     )
     db.add(window)
+    record(db, user, f"Scheduled maintenance on {machine.name}: {payload.reason}")
     db.commit()
     db.refresh(window)
     return window
@@ -167,6 +169,7 @@ def end_maintenance_window(
     )
     if window is None:
         raise HTTPException(status_code=404, detail="Maintenance window not found")
+    record(db, user, f"Ended maintenance: {window.reason}")
     db.delete(window)
     db.commit()
 
@@ -195,6 +198,7 @@ def _serialize_channel(db: Session, channel: NotificationChannel) -> dict:
         "enabled": channel.enabled,
         "min_severity": channel.min_severity,
         "events": channel.events.split(","),
+        "daily_digest": channel.daily_digest,
         "last_delivery": _serialize_delivery(last) if last else None,
     }
 
@@ -252,8 +256,12 @@ def create_channel(
         enabled=True,
         min_severity=payload.min_severity,
         events=",".join(dict.fromkeys(payload.events)),
+        daily_digest=payload.daily_digest,
+        # The first summary arrives one day after it is turned on.
+        last_digest_at=utcnow() if payload.daily_digest else None,
     )
     db.add(channel)
+    record(db, user, f"Added {channel.type} channel {channel.name}")
     db.commit()
     db.refresh(channel)
     return _serialize_channel(db, channel)
@@ -267,15 +275,21 @@ def update_channel(
     db: Session = Depends(get_db),
 ):
     channel = _workspace_channel(db, user, channel_id)
+    if payload.daily_digest and not channel.daily_digest:
+        channel.last_digest_at = utcnow()
     for field, value in payload.model_dump(exclude_none=True).items():
         setattr(channel, field, ",".join(dict.fromkeys(value)) if field == "events" else value)
+    changed = ", ".join(name.replace("_", " ") for name in payload.model_dump(exclude_none=True))
+    record(db, user, f"Changed channel {channel.name}: {changed}")
     db.commit()
     return _serialize_channel(db, channel)
 
 
 @router.delete("/notification-channels/{channel_id}", status_code=204)
 def delete_channel(channel_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    db.delete(_workspace_channel(db, user, channel_id))
+    channel = _workspace_channel(db, user, channel_id)
+    record(db, user, f"Deleted channel {channel.name}")
+    db.delete(channel)
     db.commit()
 
 

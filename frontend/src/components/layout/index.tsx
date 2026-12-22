@@ -155,7 +155,7 @@ export function DashboardLayout() {
         {account}
       </aside>
 
-      <div className="on-rail bg-rail text-rail-ink lg:hidden">
+      <section aria-label="App menu" className="on-rail bg-rail text-rail-ink lg:hidden">
         <div className="flex items-center justify-between px-4 py-2">
           <Link to="/dashboard" className="flex items-center gap-2 font-bold"><BrandMark className="h-6 w-6" /> Sentinel AI</Link>
           <button type="button" aria-expanded={menuOpen} aria-controls="mobile-menu" onClick={() => setMenuOpen((value) => !value)} className="inline-flex min-h-[2.75rem] items-center gap-2 rounded-md px-3 text-sm font-semibold hover:bg-rail-ink/10">
@@ -163,7 +163,7 @@ export function DashboardLayout() {
           </button>
         </div>
         {menuOpen ? <div id="mobile-menu" className="space-y-3 border-t border-rail-ink/15 p-3"><WorkspaceSwitcher /><Navigation onNavigate={() => setMenuOpen(false)} />{account}</div> : null}
-      </div>
+      </section>
 
       <header className="sticky top-0 z-20 border-b border-line bg-ground">
         <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 sm:px-6">

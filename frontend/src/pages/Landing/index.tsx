@@ -46,7 +46,10 @@ export function LandingPage() {
             <ThemeToggle className="inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-rail-ink/10" />
           </nav>
         </header>
-        <section className="mx-auto max-w-6xl px-5 pb-16 pt-12 sm:pt-20">
+      </div>
+
+      <main>
+        <div className="on-rail bg-rail text-rail-ink"><section className="mx-auto max-w-6xl px-5 pb-16 pt-12 sm:pt-20">
           <h1 className="max-w-[17ch] text-[2.6rem] font-bold leading-[1.04] tracking-[-0.03em] sm:text-6xl">Know when a machine goes quiet.</h1>
           <p className="mt-6 max-w-[56ch] text-lg leading-8 text-rail-muted">Sentinel AI is small, self-hosted monitoring. One Python agent per machine sends metrics, logs, and service health. You get one clear message when something breaks, and one when it recovers.</p>
           <div className="mt-8 flex flex-wrap gap-3">
@@ -54,10 +57,8 @@ export function LandingPage() {
             <Link to="/docs" className="btn min-h-[3rem] border-rail-ink/40 bg-transparent px-5 text-base text-rail-ink hover:bg-rail-ink/10">Read the docs</Link>
           </div>
           <div className="mt-16"><QuietHour /></div>
-        </section>
-      </div>
+        </section></div>
 
-      <main>
         <section className="mx-auto grid max-w-6xl gap-x-16 gap-y-10 px-5 py-20 lg:grid-cols-[20rem_1fr]">
           <h2 className="text-3xl font-bold leading-tight tracking-tight">Four things it watches for</h2>
           <dl className="divide-y divide-line border-y border-line">

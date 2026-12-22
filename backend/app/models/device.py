@@ -45,3 +45,5 @@ class Machine(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     # Set once when the offline check opens an incident; cleared by the next heartbeat.
     offline_since = Column(DateTime(timezone=True), nullable=True)
+    # Sent by the agent. Null for agents from before versions were reported.
+    agent_version = Column(String(40), nullable=True)

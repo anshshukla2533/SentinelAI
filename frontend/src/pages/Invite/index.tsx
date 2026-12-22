@@ -96,7 +96,7 @@ function Invitation({ linkToken }: { linkToken: string }) {
           <>
             <h1 className="text-2xl font-bold tracking-tight">Join {preview.organization_name}</h1>
             <p className="mt-3 text-muted">
-              {preview.invited_by} invited {user?.email} as {preview.role === 'admin' ? 'an admin' : 'a member'}. You keep your own workspace and can switch between them.
+              {preview.invited_by} invited {user?.email} as {preview.role === 'admin' ? 'an admin' : preview.role === 'viewer' ? 'a viewer' : 'a member'}. You keep your own workspace and can switch between them.
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
               <button type="button" className="btn btn-primary" disabled={joining} onClick={() => void join()}>{joining ? 'Joining…' : 'Join workspace'}</button>

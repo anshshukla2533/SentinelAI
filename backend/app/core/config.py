@@ -25,6 +25,13 @@ SMTP_FROM = os.getenv("SENTINEL_SMTP_FROM", SMTP_USER or "alerts@sentinel-ai.loc
 SMTP_USE_TLS = os.getenv("SENTINEL_SMTP_TLS", "true").lower() != "false"
 
 
+# A request can hold one database connection while it waits for a worker thread. If more requests
+# run than there are connections, every thread can end up waiting for one and the server stalls.
+# Extra requests therefore wait before they start. The pool is twice as large, because work that
+# continues after the response needs a second connection.
+MAX_ACTIVE_REQUESTS = 15
+
+
 def _env_int(name: str, default: int) -> int:
     raw = os.getenv(name)
     if raw is None or not raw.strip():
@@ -42,6 +49,7 @@ LOGS_RETENTION_DAYS = _env_int("SENTINEL_LOGS_RETENTION_DAYS", 30)
 REPORTS_RETENTION_DAYS = _env_int("SENTINEL_REPORTS_RETENTION_DAYS", 30)
 INCIDENTS_RETENTION_DAYS = _env_int("SENTINEL_INCIDENTS_RETENTION_DAYS", 180)
 NOTIFICATIONS_RETENTION_DAYS = _env_int("SENTINEL_NOTIFICATIONS_RETENTION_DAYS", 30)
+AUDIT_RETENTION_DAYS = _env_int("SENTINEL_AUDIT_RETENTION_DAYS", 365)
 
 
 def _env_bool(name: str, default: bool) -> bool:

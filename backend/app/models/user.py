@@ -33,7 +33,7 @@ class OrganizationMember(Base):
     id = Column(Integer, primary_key=True)
     organization_id = Column("org_id", String(255), ForeignKey("organizations.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
-    # "owner" (one per workspace), "admin", or "member".
+    # "owner" (one per workspace), "admin", "member", or "viewer".
     role = Column(String(20), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -50,3 +50,14 @@ class OrganizationInvitation(Base):
     invited_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     expires_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+
+    id = Column(Integer, primary_key=True)
+    organization_id = Column("org_id", String(255), ForeignKey("organizations.id"), nullable=False, index=True)
+    # Kept as text, so the entry still makes sense after the person leaves.
+    actor = Column(String(320), nullable=False)
+    message = Column(String(500), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)

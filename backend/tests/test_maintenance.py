@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from app import maintenance
 from app.core import config
 from app.database import SessionLocal
-from app.models import AnalysisReport, Incident, LogEntry, Metric
+from app.models import AnalysisReport, AuditEvent, Incident, LogEntry, Metric
 
 
 def test_cleanup_deletes_only_old_rows_and_keeps_open_incidents(client, user_factory, machine_factory, monkeypatch):
@@ -22,6 +22,7 @@ def test_cleanup_deletes_only_old_rows_and_keeps_open_incidents(client, user_fac
     try:
         session.add_all(
             [
+                AuditEvent(organization_id=org_id, actor="a", message="cleanup-old", created_at=now - timedelta(days=400)),
                 Metric(user_id=user_id, organization_id=org_id, machine_id=machine_id, service_name="cleanup-test", cpu=10, memory=10, created_at=old),
                 Metric(user_id=user_id, organization_id=org_id, machine_id=machine_id, service_name="cleanup-test", cpu=10, memory=10, created_at=recent),
                 LogEntry(user_id=user_id, organization_id=org_id, machine_id=machine_id, service_name="cleanup-test", level="info", message="cleanup-old", created_at=old),
@@ -43,7 +44,7 @@ def test_cleanup_deletes_only_old_rows_and_keeps_open_incidents(client, user_fac
     monkeypatch.setattr(config, "INCIDENTS_RETENTION_DAYS", 180)
 
     dry_result = maintenance.run_cleanup(dry_run=True, now=now)
-    assert dry_result == {"metrics": 1, "logs": 1, "reports": 1, "incidents": 1, "notifications": 0}, dry_result
+    assert dry_result == {"metrics": 1, "logs": 1, "reports": 1, "incidents": 1, "notifications": 0, "audit": 1}, dry_result
 
     session = SessionLocal()
     try:
@@ -53,7 +54,7 @@ def test_cleanup_deletes_only_old_rows_and_keeps_open_incidents(client, user_fac
         session.close()
 
     result = maintenance.run_cleanup(now=now)
-    assert result == {"metrics": 1, "logs": 1, "reports": 1, "incidents": 1, "notifications": 0}, result
+    assert result == {"metrics": 1, "logs": 1, "reports": 1, "incidents": 1, "notifications": 0, "audit": 1}, result
 
     session = SessionLocal()
     try:
@@ -76,4 +77,4 @@ def test_cleanup_disabled_when_retention_is_zero(user_factory, monkeypatch):
     monkeypatch.setattr(config, "REPORTS_RETENTION_DAYS", 0)
     monkeypatch.setattr(config, "INCIDENTS_RETENTION_DAYS", 0)
     result = maintenance.run_cleanup(now=datetime.now(timezone.utc))
-    assert result == {"metrics": 0, "logs": 0, "reports": 0, "incidents": 0, "notifications": 0}
+    assert result == {"metrics": 0, "logs": 0, "reports": 0, "incidents": 0, "notifications": 0, "audit": 0}

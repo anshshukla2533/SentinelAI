@@ -13,6 +13,8 @@ type WorkspaceValue = {
   workspaces: OrganizationRecord[];
   /** Owners and admins manage machines, channels, maintenance, and invitations. */
   canManage: boolean;
+  /** Everyone except viewers can work on incidents. */
+  canEdit: boolean;
   isOwner: boolean;
   refreshWorkspaces: () => void;
 };
@@ -83,7 +85,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const value = useMemo<WorkspaceValue | null>(() => workspace ? {
     workspace,
     workspaces,
-    canManage: workspace.role !== 'member',
+    canManage: workspace.role === 'owner' || workspace.role === 'admin',
+    canEdit: workspace.role !== 'viewer',
     isOwner: workspace.role === 'owner',
     refreshWorkspaces,
   } : null, [workspace, workspaces, refreshWorkspaces]);

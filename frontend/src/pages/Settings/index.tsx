@@ -6,10 +6,10 @@ import { useAction } from '../../hooks/useAction';
 import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
 import { createMaintenanceWindow, endMaintenanceWindow } from '../../services/maintenance';
-import { createChannel, deleteChannel, setChannelEnabled, testChannel, type ChannelInput } from '../../services/notifications';
-import { renameOrganization } from '../../services/organizations';
+import { createChannel, deleteChannel, testChannel, updateChannel, type ChannelInput } from '../../services/notifications';
 import type { ChannelRecord, MaintenanceRecord } from '../../types';
 import { useWorkspace } from '../../workspace';
+import { WorkspaceSettings } from './WorkspaceSettings';
 
 const CHANNEL_TYPES: Record<ChannelInput['type'], { label: string; field: string; placeholder: string }> = {
   email: { label: 'Email', field: 'Email address', placeholder: 'ops@example.com' },
@@ -18,7 +18,7 @@ const CHANNEL_TYPES: Record<ChannelInput['type'], { label: string; field: string
   webhook: { label: 'Webhook', field: 'URL that accepts JSON', placeholder: 'https://example.com/hooks/sentinel' },
 };
 const EVENTS = [['opened', 'Opened'], ['escalated', 'Severity increased'], ['acknowledged', 'Investigating'], ['resolved', 'Resolved']];
-const NEW_CHANNEL: ChannelInput = { type: 'email', name: '', destination: '', min_severity: 'warning', events: ['opened', 'escalated', 'resolved'] };
+const NEW_CHANNEL: ChannelInput = { type: 'email', name: '', destination: '', min_severity: 'warning', events: ['opened', 'escalated', 'resolved'], daily_digest: false };
 
 function NotificationSettings() {
   const { data, error, refresh } = useApi<ChannelRecord[]>('/notification-channels', 30000);
@@ -73,6 +73,10 @@ function NotificationSettings() {
               ))}
             </div>
           </fieldset>
+          <label className="mt-1 inline-flex min-h-[2.5rem] items-center gap-2 text-sm">
+            <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--accent))]" checked={form.daily_digest} onChange={(event) => setForm({ ...form, daily_digest: event.target.checked })} />
+            Also send a daily summary
+          </label>
           <div className="mt-3 flex gap-2">
             <button type="submit" className="btn btn-primary" disabled={busy || !form.events.length}>Save channel</button>
             <button type="button" className="btn" onClick={() => setForm(null)}>Cancel</button>
@@ -85,14 +89,15 @@ function NotificationSettings() {
             <li key={channel.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3">
               <div className="min-w-0">
                 <p className="font-semibold">{channel.name}{channel.enabled ? '' : <span className="font-normal text-muted"> (off)</span>}</p>
-                <p className="break-all text-sm text-muted">{CHANNEL_TYPES[channel.type].label} · {channel.destination}</p>
+                <p className="break-all text-sm text-muted">{CHANNEL_TYPES[channel.type].label} · {channel.destination}{channel.daily_digest ? ' · daily summary' : ''}</p>
                 {channel.last_delivery ? (
                   <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted"><StatusBadge status={channel.last_delivery.state === 'sending' ? 'pending' : channel.last_delivery.state} /> {relativeTime(channel.last_delivery.created_at)}{channel.last_delivery.error ? `: ${channel.last_delivery.error}` : ''}</p>
                 ) : null}
               </div>
               {canManage ? <div className="flex flex-wrap gap-2">
                 <button type="button" className="btn btn-small" disabled={busy} onClick={() => test(channel)}>Send test</button>
-                <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run(async (token) => { await setChannelEnabled(channel.id, !channel.enabled, token); refresh(); return null; })}>{channel.enabled ? 'Turn off' : 'Turn on'}</button>
+                <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run(async (token) => { await updateChannel(channel.id, { enabled: !channel.enabled }, token); refresh(); return null; })}>{channel.enabled ? 'Turn off' : 'Turn on'}</button>
+                <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run(async (token) => { await updateChannel(channel.id, { daily_digest: !channel.daily_digest }, token); refresh(); return channel.daily_digest ? null : { tone: 'success', text: `${channel.name} gets a daily summary. The first one arrives in 24 hours.` }; })}>{channel.daily_digest ? 'Stop daily summary' : 'Send daily summary'}</button>
                 <ConfirmButton label="Delete" confirmLabel="Delete channel" disabled={busy} onConfirm={() => void run(async (token) => { await deleteChannel(channel.id, token); refresh(); return null; })} />
               </div> : null}
             </li>
@@ -167,19 +172,6 @@ function MaintenanceSettings() {
   );
 }
 
-function WorkspaceSettings() {
-  const { workspace, isOwner, refreshWorkspaces } = useWorkspace();
-  const { busy, feedback, run } = useAction();
-  const [name, setName] = useState(workspace.name);
-  return (
-    <form onSubmit={(event) => { event.preventDefault(); void run(async (token) => { setName((await renameOrganization(name.trim(), token)).name); refreshWorkspaces(); return { tone: 'success', text: 'Workspace name saved.' }; }); }}>
-      {feedback ? <Notice tone={feedback.tone}>{feedback.text}</Notice> : null}
-      <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} disabled={!isOwner || busy} hint={isOwner ? undefined : 'Only the owner can rename this workspace.'} />
-      {isOwner ? <button type="submit" className="btn mt-3" disabled={busy || !name.trim()}>Save name</button> : null}
-    </form>
-  );
-}
-
 export function SettingsPage() {
   const { user } = useAuth();
   const { canManage } = useWorkspace();
@@ -188,9 +180,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" description={canManage ? undefined : 'You can view these settings. Workspace admins can change them.'} />
       <NotificationSettings />
       <MaintenanceSettings />
-      <Panel title="Workspace">
-        <WorkspaceSettings />
-      </Panel>
+      <WorkspaceSettings />
       <Panel title="Account">
         <p>Signed in as <strong className="break-all">{user?.email}</strong></p>
         <p className="mt-1 text-sm text-muted">Clerk manages your password and sign-in methods.</p>

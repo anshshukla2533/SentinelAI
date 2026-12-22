@@ -5,11 +5,13 @@ import { fullTime, plural } from '../../format';
 import { useAction } from '../../hooks/useAction';
 import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
-import { cancelInvitation, changeMemberRole, inviteMember, removeMember } from '../../services/organizations';
+import { cancelInvitation, changeMemberRole, inviteMember, removeMember, transferOwnership } from '../../services/organizations';
 import type { CreatedInvitation, InvitationRecord } from '../../types';
 import { useWorkspace } from '../../workspace';
+import { Activity } from './Activity';
 
-const ROLE_LABELS: Record<string, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' };
+const ROLE_LABELS: Record<string, string> = { owner: 'Owner', admin: 'Admin', member: 'Member', viewer: 'Viewer' };
+const ROLE_PHRASES: Record<string, string> = { admin: 'an admin', member: 'a member', viewer: 'a viewer' };
 
 function Invitations() {
   const { isOwner } = useWorkspace();
@@ -38,6 +40,7 @@ function Invitations() {
         <Field label="Email address" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={320} placeholder="teammate@example.com" />
         <SelectField label="Role" value={role} onChange={(event) => setRole(event.target.value)}>
           <option value="member">Member</option>
+          <option value="viewer">Viewer</option>
           {isOwner ? <option value="admin">Admin</option> : null}
         </SelectField>
         <button type="submit" className="btn btn-primary" disabled={busy || !email.trim()}>Create invitation</button>
@@ -83,6 +86,13 @@ export function TeamPage() {
     return { tone: 'success', text: `${email} no longer has access to ${workspace.name}.` };
   });
 
+  const makeOwner = (userId: number, email: string) => void run(async (token) => {
+    await transferOwnership(userId, token);
+    refreshWorkspaces();
+    refreshMembers();
+    return { tone: 'success', text: `${email} now owns ${workspace.name}. You are an admin.` };
+  });
+
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader title="Team" description={members ? `${plural(members.length, 'person').replace('persons', 'people')} can open ${workspace.name}.` : undefined} />
@@ -98,11 +108,13 @@ export function TeamPage() {
                   <p className="min-w-0 break-all font-semibold">{member.email}{self ? <span className="font-normal text-muted"> (you)</span> : null}</p>
                   <div className="flex flex-wrap items-center gap-2">
                     {editable ? (
-                      <select aria-label={`Role of ${member.email}`} className="input w-auto" value={member.role} disabled={busy} onChange={(event) => { const role = event.target.value; void run(async (token) => { await changeMemberRole(member.user_id, role, token); refreshMembers(); return { tone: 'success', text: `${member.email} is now ${role === 'admin' ? 'an admin' : 'a member'}.` }; }); }}>
+                      <select aria-label={`Role of ${member.email}`} className="input w-auto" value={member.role} disabled={busy} onChange={(event) => { const role = event.target.value; void run(async (token) => { await changeMemberRole(member.user_id, role, token); refreshMembers(); return { tone: 'success', text: `${member.email} is now ${ROLE_PHRASES[role]}.` }; }); }}>
                         <option value="admin">Admin</option>
                         <option value="member">Member</option>
+                        <option value="viewer">Viewer</option>
                       </select>
                     ) : <span className="text-sm text-muted">{ROLE_LABELS[member.role]}</span>}
+                    {editable ? <ConfirmButton label="Make owner" confirmLabel="Give up ownership" disabled={busy} onConfirm={() => makeOwner(member.user_id, member.email)} /> : null}
                     {editable ? <ConfirmButton label="Remove" confirmLabel="Remove access now" disabled={busy} onConfirm={() => remove(member.user_id, member.email)} /> : null}
                     {self && !isOwner ? <ConfirmButton label="Leave workspace" confirmLabel="Leave now" disabled={busy} onConfirm={() => remove(member.user_id, member.email)} /> : null}
                   </div>
@@ -113,11 +125,13 @@ export function TeamPage() {
         )}
       </Panel>
       {canManage ? <Invitations /> : null}
+      {canManage ? <Activity /> : null}
       <Panel title="What each role can do">
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[6rem_1fr]">
-          <dt className="font-semibold">Member</dt><dd className="text-muted">See everything, work on incidents, and add notes.</dd>
+          <dt className="font-semibold">Viewer</dt><dd className="text-muted">See everything, but change nothing.</dd>
+          <dt className="font-semibold">Member</dt><dd className="text-muted">Also work on incidents, and add notes.</dd>
           <dt className="font-semibold">Admin</dt><dd className="text-muted">Also manage machines, notification channels, and maintenance, and invite members.</dd>
-          <dt className="font-semibold">Owner</dt><dd className="text-muted">Also invite admins, change roles, remove people, and rename the workspace. Each workspace has one owner.</dd>
+          <dt className="font-semibold">Owner</dt><dd className="text-muted">Also invite admins, change roles, remove people, and rename, transfer, or delete the workspace. Each workspace has one owner.</dd>
         </dl>
       </Panel>
     </div>

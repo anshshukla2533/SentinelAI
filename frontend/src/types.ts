@@ -1,3 +1,5 @@
+export type Role = 'owner' | 'admin' | 'member' | 'viewer';
+
 export type MetricRecord = {
   id: number;
   service_name: string;
@@ -19,7 +21,7 @@ export type MetricRecord = {
 export type OrganizationRecord = {
   id: string;
   name: string;
-  role: 'owner' | 'admin' | 'member';
+  role: Role;
   created_at?: string | null;
 };
 
@@ -33,6 +35,8 @@ export type MachineRecord = {
   status: string;
   connection_status: ConnectionStatus;
   offline_since?: string | null;
+  agent_version?: string | null;
+  agent_outdated?: boolean;
   last_seen_at?: string | null;
   created_at?: string | null;
 };
@@ -79,6 +83,7 @@ export type LogRecord = {
   machine_id?: string;
   machine_name?: string;
   machine_hostname?: string;
+  incident_id?: number | null;
 };
 
 export type IncidentRecord = {
@@ -176,6 +181,7 @@ export type ChannelRecord = {
   enabled: boolean;
   min_severity: 'info' | 'warning' | 'critical';
   events: string[];
+  daily_digest: boolean;
   last_delivery: DeliveryRecord | null;
 };
 
@@ -197,15 +203,17 @@ export type SearchRecord = {
 export type MemberRecord = {
   user_id: number;
   email: string;
-  role: 'owner' | 'admin' | 'member';
+  role: Role;
   joined_at: string;
 };
 
 export type InvitationRecord = {
   id: number;
   email: string;
-  role: 'admin' | 'member';
+  role: Exclude<Role, 'owner'>;
   expires_at: string;
 };
 
 export type CreatedInvitation = InvitationRecord & { token: string; emailed: boolean };
+
+export type AuditRecord = { id: number; actor: string; message: string; created_at: string };

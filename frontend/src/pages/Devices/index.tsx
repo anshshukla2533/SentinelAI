@@ -66,7 +66,9 @@ export function DevicesPage() {
             <ul className="divide-y divide-line">
               {visible.map((machine) => (
                 <li key={machine.id} className="grid items-center gap-x-6 gap-y-3 px-4 py-4 lg:grid-cols-[minmax(0,14rem)_10rem_minmax(11rem,1fr)_auto]">
-                  <div className="min-w-0"><p className="truncate font-semibold">{machine.name}</p><p className="truncate text-sm text-muted">{machine.hostname}</p></div>
+                  <div className="min-w-0"><p className="truncate font-semibold">{machine.name}</p><p className="truncate text-sm text-muted">{machine.hostname}</p>
+                    {machine.agent_version || machine.agent_outdated ? <p className="text-[0.8125rem] text-muted">Agent {machine.agent_version ?? 'version unknown'}{machine.agent_outdated ? <> · <Link to="/docs#agent" className="link">update available</Link></> : null}</p> : null}
+                  </div>
                   <div><StatusBadge status={machine.connection_status} /><p className="text-[0.8125rem] text-muted" title={fullTime(machine.last_seen_at)}>Seen {relativeTime(machine.last_seen_at)}</p></div>
                   <ReportingStrip slots={activity?.machines[machine.id]} name={machine.name} />
                   {canManage ? <div className="flex flex-wrap gap-2 lg:justify-end">

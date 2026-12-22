@@ -1,12 +1,13 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.core.config import DATABASE_URL
+from app.core.config import DATABASE_URL, MAX_ACTIVE_REQUESTS
 
-ENGINE_KWARGS = {}
+ENGINE_KWARGS = {"pool_size": MAX_ACTIVE_REQUESTS, "max_overflow": MAX_ACTIVE_REQUESTS}
 
 if DATABASE_URL.startswith("sqlite"):
-    ENGINE_KWARGS["connect_args"] = {"check_same_thread": False}
+    # SQLite has one writer at a time. Wait for it instead of failing after 5 seconds.
+    ENGINE_KWARGS["connect_args"] = {"check_same_thread": False, "timeout": 30}
 else:
     # Replace connections that died while PostgreSQL restarted.
     ENGINE_KWARGS["pool_pre_ping"] = True

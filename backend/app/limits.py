@@ -1,5 +1,6 @@
 """Request size, rate, and response header protection."""
 
+import asyncio
 import hashlib
 import threading
 import time
@@ -18,6 +19,7 @@ SECURITY_HEADERS = {
 }
 UNLIMITED_PATHS = {"/health", "/ready"}
 
+_slots = asyncio.Semaphore(config.MAX_ACTIVE_REQUESTS)
 _lock = threading.Lock()
 _window = 0
 _counts: dict[str, int] = {}
@@ -57,7 +59,11 @@ async def guard_requests(request: Request, call_next):
             content={"detail": "Too many requests. Wait a minute and try again."},
             headers={"Retry-After": "60"},
         )
-    return await call_next(request)
+    # Health checks must answer even when every slot is taken.
+    if request.url.path in UNLIMITED_PATHS:
+        return await call_next(request)
+    async with _slots:
+        return await call_next(request)
 
 
 def add_security_headers(response) -> None:

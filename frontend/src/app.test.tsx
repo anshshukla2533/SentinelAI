@@ -57,6 +57,57 @@ describe('roles', () => {
   });
 });
 
+describe('viewers', () => {
+  it('can read an incident but not change it', async () => {
+    fakeApi('viewer');
+    openApp('/dashboard/alerts?id=3');
+    await screen.findByRole('link', { name: 'Open service' });
+    expect(screen.queryByRole('button', { name: 'Resolve' })).toBeNull();
+    expect(screen.queryByLabelText('Add a note')).toBeNull();
+    expect((await screen.findByLabelText<HTMLSelectElement>('Assigned to')).disabled).toBe(true);
+    expect(screen.queryByRole('link', { name: 'Add machine' })).toBeNull();
+  });
+});
+
+describe('workspace', () => {
+  it('needs the exact name before it can be deleted', async () => {
+    const calls = fakeApi('owner', { 'DELETE /organizations/current': () => Response.json({ detail: 'Try deleting again.' }, { status: 409 }) });
+    openApp('/dashboard/settings');
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete workspace…' }));
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Delete permanently' });
+    await userEvent.type(screen.getByLabelText('Type "Ops team" to confirm'), 'ops team');
+    expect(confirm.disabled).toBe(true);
+    await userEvent.clear(screen.getByLabelText('Type "Ops team" to confirm'));
+    await userEvent.type(screen.getByLabelText('Type "Ops team" to confirm'), 'Ops team');
+    await userEvent.click(confirm);
+    await screen.findByText('Try deleting again.');
+    expect(calls.find((call) => call.method === 'DELETE')?.body).toEqual({ name: 'Ops team' });
+  });
+
+  it('is deleted and transferred only by its owner', async () => {
+    fakeApi('admin');
+    const { unmount } = openApp('/dashboard/settings');
+    await screen.findByRole('button', { name: 'Create workspace' });
+    expect(screen.queryByRole('button', { name: 'Delete workspace…' })).toBeNull();
+    unmount();
+    const calls = fakeApi('owner', { 'POST /organizations/current/owner': { user_id: 2, role: 'owner' } });
+    openApp('/dashboard/team');
+    await userEvent.click(await screen.findByRole('button', { name: 'Make owner' }));
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Give up ownership' }));
+    await screen.findByText(/now owns Ops team/);
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ user_id: 2 });
+  });
+});
+
+describe('logs', () => {
+  it('link to the incident that was open at the time', async () => {
+    fakeApi('member', { 'GET /logs': [{ id: 1, service_name: 'postgres', level: 'error', message: 'refused', incident_id: 3 }] });
+    openApp('/dashboard/logs');
+    expect((await screen.findByRole('link', { name: 'Open the incident' })).getAttribute('href')).toBe('/dashboard/alerts?id=3');
+  });
+});
+
 describe('machines', () => {
   it('asks before revoking', async () => {
     const calls = fakeApi('owner', { 'DELETE /machines/m1': { message: 'ok', machine_id: 'm1' } });

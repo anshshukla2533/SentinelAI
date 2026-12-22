@@ -212,6 +212,11 @@ def enqueue_incident(
         )
 
 
+def enqueue_digest(db: Session, channel: NotificationChannel, title: str, message: str) -> None:
+    payload = {"event": "digest", "title": title, "message": message}
+    _add(db, f"digest-{uuid4().hex}", payload, "digest", channel.organization_id, channel_id=channel.id)
+
+
 def enqueue_test(db: Session, channel: NotificationChannel) -> str:
     key = f"test-{uuid4().hex}"
     payload = {

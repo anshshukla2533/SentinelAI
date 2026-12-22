@@ -59,6 +59,7 @@ class ChannelCreate(BaseModel):
     destination: str = Field(min_length=1, max_length=2048)
     min_severity: Severity = "warning"
     events: list[EventName] = Field(default=["opened", "escalated", "resolved"], min_length=1)
+    daily_digest: bool = False
 
     _strip = field_validator("name", "destination")(_required_text)
 
@@ -77,5 +78,6 @@ class ChannelCreate(BaseModel):
 class ChannelUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     enabled: Optional[bool] = None
+    daily_digest: Optional[bool] = None
     min_severity: Optional[Severity] = None
     events: Optional[list[EventName]] = Field(default=None, min_length=1)
