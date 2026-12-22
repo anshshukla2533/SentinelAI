@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from .auth import get_current_user, get_db
+from .auth import get_current_user, get_db, require_admin
 from .core.time import utcnow
 from .history import machine_activity, metric_history
 from .incidents import add_event
@@ -28,8 +28,8 @@ from .schemas.workflow import ChannelCreate, ChannelUpdate, IncidentNoteCreate, 
 router = APIRouter()
 
 
-def _owned_machine(db: Session, user: User, machine_id: UUID) -> Machine:
-    machine = db.query(Machine).filter(Machine.id == machine_id, Machine.created_by_user_id == user.id).first()
+def _workspace_machine(db: Session, user: User, machine_id: UUID) -> Machine:
+    machine = db.query(Machine).filter(Machine.id == machine_id, Machine.organization_id == user.workspace_id).first()
     if machine is None:
         raise HTTPException(status_code=404, detail="Machine not found")
     return machine
@@ -51,9 +51,9 @@ def get_metric_history(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    filters = [Metric.user_id == user.id]
+    filters = [Metric.organization_id == user.workspace_id]
     if machine_id is not None:
-        filters.append(Metric.machine_id == _owned_machine(db, user, machine_id).id)
+        filters.append(Metric.machine_id == _workspace_machine(db, user, machine_id).id)
     if service_name:
         filters.append(Metric.service_name == service_name)
     return metric_history(db, filters, range_name)
@@ -61,7 +61,7 @@ def get_metric_history(
 
 @router.get("/machines/activity")
 def get_machine_activity(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return machine_activity(db, [Metric.user_id == user.id])
+    return machine_activity(db, [Metric.organization_id == user.workspace_id])
 
 
 @router.get("/search")
@@ -77,19 +77,19 @@ def search_workspace(
 
     machines = (
         db.query(Machine)
-        .filter(Machine.created_by_user_id == user.id, matches(Machine.name, Machine.hostname))
+        .filter(Machine.organization_id == user.workspace_id, matches(Machine.name, Machine.hostname))
         .order_by(Machine.name)
         .limit(5)
     )
     incidents = (
         db.query(Incident)
-        .filter(Incident.user_id == user.id, matches(Incident.title, Incident.service_name))
+        .filter(Incident.organization_id == user.workspace_id, matches(Incident.title, Incident.service_name))
         .order_by(Incident.id.desc())
         .limit(5)
     )
     logs = (
         db.query(LogEntry)
-        .filter(LogEntry.user_id == user.id, matches(LogEntry.message, LogEntry.service_name))
+        .filter(LogEntry.organization_id == user.workspace_id, matches(LogEntry.message, LogEntry.service_name))
         .order_by(LogEntry.id.desc())
         .limit(5)
     )
@@ -113,7 +113,7 @@ def add_incident_note(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    incident = db.query(Incident).filter(Incident.id == incident_id, Incident.user_id == user.id).first()
+    incident = db.query(Incident).filter(Incident.id == incident_id, Incident.organization_id == user.workspace_id).first()
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")
     event = add_event(db, incident, "note", payload.message, actor=user.email)
@@ -129,7 +129,7 @@ def list_maintenance_windows(user: User = Depends(get_current_user), db: Session
     """Current and upcoming windows."""
     return (
         db.query(MaintenanceWindow)
-        .filter(MaintenanceWindow.created_by_user_id == user.id, MaintenanceWindow.ends_at > utcnow())
+        .filter(MaintenanceWindow.organization_id == user.workspace_id, MaintenanceWindow.ends_at > utcnow())
         .order_by(MaintenanceWindow.starts_at)
         .limit(200)
         .all()
@@ -139,10 +139,10 @@ def list_maintenance_windows(user: User = Depends(get_current_user), db: Session
 @router.post("/maintenance-windows", status_code=201)
 def create_maintenance_window(
     payload: MaintenanceWindowCreate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    machine = _owned_machine(db, user, payload.machine_id)
+    machine = _workspace_machine(db, user, payload.machine_id)
     window = MaintenanceWindow(
         organization_id=machine.organization_id,
         created_by_user_id=user.id,
@@ -157,12 +157,12 @@ def create_maintenance_window(
 @router.delete("/maintenance-windows/{window_id}", status_code=204)
 def end_maintenance_window(
     window_id: int,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     window = (
         db.query(MaintenanceWindow)
-        .filter(MaintenanceWindow.id == window_id, MaintenanceWindow.created_by_user_id == user.id)
+        .filter(MaintenanceWindow.id == window_id, MaintenanceWindow.organization_id == user.workspace_id)
         .first()
     )
     if window is None:
@@ -213,10 +213,10 @@ def _serialize_delivery(event: NotificationEvent) -> dict:
     }
 
 
-def _owned_channel(db: Session, user: User, channel_id: int) -> NotificationChannel:
+def _workspace_channel(db: Session, user: User, channel_id: int) -> NotificationChannel:
     channel = (
         db.query(NotificationChannel)
-        .filter(NotificationChannel.id == channel_id, NotificationChannel.created_by_user_id == user.id)
+        .filter(NotificationChannel.id == channel_id, NotificationChannel.organization_id == user.workspace_id)
         .first()
     )
     if channel is None:
@@ -228,7 +228,7 @@ def _owned_channel(db: Session, user: User, channel_id: int) -> NotificationChan
 def list_channels(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     channels = (
         db.query(NotificationChannel)
-        .filter(NotificationChannel.created_by_user_id == user.id)
+        .filter(NotificationChannel.organization_id == user.workspace_id)
         .order_by(NotificationChannel.id)
         .all()
     )
@@ -238,13 +238,13 @@ def list_channels(user: User = Depends(get_current_user), db: Session = Depends(
 @router.post("/notification-channels", status_code=201)
 def create_channel(
     payload: ChannelCreate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    if db.query(NotificationChannel).filter(NotificationChannel.created_by_user_id == user.id).count() >= 20:
+    if db.query(NotificationChannel).filter(NotificationChannel.organization_id == user.workspace_id).count() >= 20:
         raise HTTPException(status_code=409, detail="A workspace can have at most 20 channels")
     channel = NotificationChannel(
-        organization_id=user.default_organization_id,
+        organization_id=user.workspace_id,
         created_by_user_id=user.id,
         type=payload.type,
         name=payload.name,
@@ -263,10 +263,10 @@ def create_channel(
 def update_channel(
     channel_id: int,
     payload: ChannelUpdate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    channel = _owned_channel(db, user, channel_id)
+    channel = _workspace_channel(db, user, channel_id)
     for field, value in payload.model_dump(exclude_none=True).items():
         setattr(channel, field, ",".join(dict.fromkeys(value)) if field == "events" else value)
     db.commit()
@@ -274,18 +274,18 @@ def update_channel(
 
 
 @router.delete("/notification-channels/{channel_id}", status_code=204)
-def delete_channel(channel_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    db.delete(_owned_channel(db, user, channel_id))
+def delete_channel(channel_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    db.delete(_workspace_channel(db, user, channel_id))
     db.commit()
 
 
 @router.post("/notification-channels/{channel_id}/test")
 def send_test_notification(
     channel_id: int,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    channel = _owned_channel(db, user, channel_id)
+    channel = _workspace_channel(db, user, channel_id)
     key = enqueue_test(db, channel)
     db.commit()
     deliver_pending(key=key)
@@ -306,7 +306,7 @@ def list_deliveries(
 ):
     events = (
         db.query(NotificationEvent)
-        .filter(NotificationEvent.organization_id == user.default_organization_id)
+        .filter(NotificationEvent.organization_id == user.workspace_id)
         .order_by(NotificationEvent.id.desc())
         .limit(limit)
     )

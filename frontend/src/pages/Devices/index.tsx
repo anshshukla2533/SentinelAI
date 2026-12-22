@@ -9,10 +9,12 @@ import { errorMessage, fullTime, relativeTime } from '../../format';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
 import { reactivateMachine, revokeMachine, rotateMachineKey } from '../../services/machines';
 import type { MachineCreateResponse, MachineRecord } from '../../types';
+import { useWorkspace } from '../../workspace';
 import { useWorkspaceFilter } from '../../workspaceFilter';
 
 export function DevicesPage() {
   const { getToken } = useAuth();
+  const { canManage } = useWorkspace();
   const { selectedMachineId } = useWorkspaceFilter();
   const { machines, services, activity, loading, refresh } = useWorkspaceData();
   const [issued, setIssued] = useState<MachineCreateResponse | null>(null);
@@ -58,7 +60,7 @@ export function DevicesPage() {
 
       <section className="panel">
         {loading && !machines.length ? <Skeleton /> : null}
-        {!loading && !machines.length ? <EmptyState title="No machines registered" action={<Link to="/dashboard/add-system" className="btn btn-primary">Add machine</Link>} /> : null}
+        {!loading && !machines.length ? <EmptyState title="No machines registered" action={canManage ? <Link to="/dashboard/add-system" className="btn btn-primary">Add machine</Link> : undefined} /> : null}
         {visible.length ? (
           <>
             <ul className="divide-y divide-line">
@@ -67,7 +69,7 @@ export function DevicesPage() {
                   <div className="min-w-0"><p className="truncate font-semibold">{machine.name}</p><p className="truncate text-sm text-muted">{machine.hostname}</p></div>
                   <div><StatusBadge status={machine.connection_status} /><p className="text-[0.8125rem] text-muted" title={fullTime(machine.last_seen_at)}>Seen {relativeTime(machine.last_seen_at)}</p></div>
                   <ReportingStrip slots={activity?.machines[machine.id]} name={machine.name} />
-                  <div className="flex flex-wrap gap-2 lg:justify-end">
+                  {canManage ? <div className="flex flex-wrap gap-2 lg:justify-end">
                     {machine.status === 'revoked' ? (
                       <button type="button" className="btn btn-small" disabled={busyId === machine.id} onClick={() => issue(machine, reactivateMachine)}>Reactivate</button>
                     ) : (
@@ -76,7 +78,7 @@ export function DevicesPage() {
                         <ConfirmButton label="Revoke" confirmLabel="Revoke access now" disabled={busyId === machine.id} onConfirm={() => revoke(machine)} />
                       </>
                     )}
-                  </div>
+                  </div> : null}
                 </li>
               ))}
             </ul>

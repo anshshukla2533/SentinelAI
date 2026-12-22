@@ -67,6 +67,17 @@ Automatic incident creation when services become unhealthy.
 
 ---
 
+### Teams
+
+- Invite people with a personal link that works once and expires after 7 days
+- **Member**: view everything, work on incidents, add notes
+- **Admin**: also manage machines, notification channels, and maintenance, and invite members
+- **Owner**: also invite admins, change roles, remove people, and rename the workspace
+- One account can belong to several workspaces and switch between them
+- Incidents can be assigned to a person
+
+---
+
 ### Notifications
 
 - Email, Slack, Discord, and webhook channels, managed in Settings
@@ -134,7 +145,16 @@ DATABASE_URL=postgresql://sentinel:sentinel@127.0.0.1:5433/sentinel
 
 The compose file maps host port `5433` because a local PostgreSQL often uses `5432`. If port 5432 is free, you can change the mapping in `docker-compose.yml` and the URL. Also set `SENTINEL_CLERK_ISSUER` (and optionally `SENTINEL_CLERK_JWKS_URL`) from your Clerk dashboard.
 
-In the Clerk dashboard, open the session token template and add `email` (for example `"email": "{{user.primary_email_address}}"`) and `email_verified` claims. Without the `email` claim, the backend uses a placeholder address such as `<clerk_user_id>@clerk.sentinel.local` in `/me`.
+In the Clerk dashboard, open **Sessions**, then **Customize session token**, and add these claims:
+
+```json
+{
+  "email": "{{user.primary_email_address}}",
+  "email_verified": "{{user.email_verified}}"
+}
+```
+
+Team invitations need both. They are matched to the signed-in email address, and without the `email` claim the backend only knows a placeholder such as `<clerk_user_id>@clerk.sentinel.local`.
 
 SQLite still works for local development if you leave `DATABASE_URL` unset (`sentinel.db` in the backend folder).
 

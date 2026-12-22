@@ -4,14 +4,15 @@ import { useAuth } from '../../auth';
 import { duration, errorMessage, formatPercent, fullTime, parseDate, relativeTime } from '../../format';
 import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
-import { addIncidentNote, updateIncidentStatus, type IncidentContext } from '../../services/incidents';
+import { addIncidentNote, assignIncident, updateIncidentStatus, type IncidentContext } from '../../services/incidents';
 import type { IncidentRecord } from '../../types';
+import { useWorkspace } from '../../workspace';
 import { LineChart } from '../charts';
 import { Notice, Skeleton, StatusBadge } from '../common';
 import { LogTable } from '../logs';
 
 export function IncidentList({ incidents, selectedId }: { incidents: IncidentRecord[]; selectedId?: number }) {
-  const { machineName } = useWorkspaceData();
+  const { machineName, members } = useWorkspaceData();
   return (
     <ul className="divide-y divide-line">
       {incidents.map((incident) => (
@@ -28,6 +29,7 @@ export function IncidentList({ incidents, selectedId }: { incidents: IncidentRec
             <span className="mt-0.5 block text-sm text-muted">
               {machineName(incident.machine_id)} · {relativeTime(incident.created_at)}
               {incident.status === 'investigating' ? ' · investigating' : ''}
+              {incident.assignee_user_id ? ` · ${members?.find((member) => member.user_id === incident.assignee_user_id)?.email ?? 'assigned'}` : ''}
             </span>
           </Link>
         </li>
@@ -36,10 +38,26 @@ export function IncidentList({ incidents, selectedId }: { incidents: IncidentRec
   );
 }
 
+function CopyLinkButton({ incidentId }: { incidentId: number }) {
+  const { workspace } = useWorkspace();
+  const [label, setLabel] = useState('Copy link');
+  const copy = async () => {
+    const query = new URLSearchParams({ id: String(incidentId), workspace: workspace.id });
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/dashboard/alerts?${query}`);
+      setLabel('Link copied');
+    } catch {
+      setLabel('Copying was blocked');
+    }
+    window.setTimeout(() => setLabel('Copy link'), 1800);
+  };
+  return <button type="button" className="btn" onClick={() => void copy()}><span aria-live="polite">{label}</span></button>;
+}
+
 /** Render with key={incidentId} so notes and data never carry over between incidents. */
 export function IncidentDetail({ incidentId }: { incidentId: number }) {
   const { getToken } = useAuth();
-  const { machineName, refresh: refreshWorkspace } = useWorkspaceData();
+  const { machineName, members, refresh: refreshWorkspace } = useWorkspaceData();
   const { data: context, error, refresh } = useApi<IncidentContext>(`/incidents/${incidentId}/context`, 15000);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -87,7 +105,7 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
             {machineName(incident.machine_id)} · {incident.status === 'resolved' ? 'lasted' : 'open for'} {duration(incident.created_at ?? context.window_start, incident.resolved_at)}
           </span>
         </div>
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           {incident.status === 'resolved' ? (
             <button type="button" className="btn" disabled={busy} onClick={() => setStatus('open')}>Reopen</button>
           ) : (
@@ -96,6 +114,21 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
               {incident.status === 'open' ? <button type="button" className="btn" disabled={busy} onClick={() => setStatus('investigating')}>Mark investigating</button> : null}
             </>
           )}
+          <CopyLinkButton incidentId={incidentId} />
+          {members && (members.length > 1 || incident.assignee_user_id) ? (
+            <label className="flex min-w-0 max-w-full items-center gap-2 text-sm text-muted">
+              Assigned to
+              <select
+                className="input w-auto min-w-0"
+                disabled={busy}
+                value={incident.assignee_user_id ?? ''}
+                onChange={(event) => { const userId = Number(event.target.value) || null; void run((token) => assignIncident(incidentId, userId, token), 'Unable to assign the incident'); }}
+              >
+                <option value="">Nobody</option>
+                {members.map((member) => <option key={member.user_id} value={member.user_id}>{member.email}</option>)}
+              </select>
+            </label>
+          ) : null}
         </div>
         {actionError || error ? <div className="mt-4"><Notice tone="error">{actionError || error}</Notice></div> : null}
       </div>

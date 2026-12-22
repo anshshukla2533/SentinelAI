@@ -3,7 +3,7 @@ import { useAuth as useClerkAuth, useUser as useClerkUser } from '@clerk/clerk-r
 import { apiRequest } from './api';
 
 export type AuthUser = {
-  id: string;
+  id: number;
   email: string;
   clerk_user_id?: string | null;
   default_organization_id?: string | null;
@@ -59,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null);
         return;
       }
-      const profile = await apiRequest<AuthUser>('/me', { authToken: token });
+      const profile = await apiRequest<AuthUser>('/me', { authToken: token, anyWorkspace: true });
       setUser(profile);
     } catch (error) {
       console.error('Unable to load user profile', error);

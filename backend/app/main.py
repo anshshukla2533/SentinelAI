@@ -19,6 +19,7 @@ from .auth import (
     get_agent_user,
     get_current_user,
     hash_machine_api_key,
+    require_admin,
     serialize_user,
 )
 from .core import config
@@ -50,10 +51,10 @@ from .schemas import (
     IncidentStatusUpdate,
     LogEntryCreate,
     MetricCreate,
-    OrganizationUpdate,
     ServiceHealthCreate,
     UserRead,
 )
+from .team_routes import router as team_router
 from .workflow_routes import like_pattern, router as workflow_router
 
 validate_config()
@@ -96,6 +97,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="SentinelAI", lifespan=lifespan, root_path=config.ROOT_PATH)
 app.include_router(workflow_router)
+app.include_router(team_router)
 # Registered before CORS so that rejected requests still carry CORS headers.
 app.middleware("http")(guard_requests)
 app.add_middleware(
@@ -142,18 +144,8 @@ DOWNLOADABLE_AGENT_FILES = {
 }
 
 
-def tenant_organization_id(user: User) -> str:
-    if not user.default_organization_id:
-        raise HTTPException(status_code=403, detail="No active Clerk organization")
-    return user.default_organization_id
-
-
 def tenant_clause(model, user: User):
-    if hasattr(model, "user_id"):
-        return model.user_id == user.id
-    if hasattr(model, "created_by_user_id"):
-        return model.created_by_user_id == user.id
-    return model.organization_id == tenant_organization_id(user)
+    return model.organization_id == user.workspace_id
 
 
 def machine_for_org(db: Session, user: User, machine_id: UUID | None):
@@ -164,21 +156,13 @@ def machine_for_org(db: Session, user: User, machine_id: UUID | None):
         db.query(Machine)
         .filter(
             Machine.id == machine_id,
-            Machine.created_by_user_id == user.id,
+            tenant_clause(Machine, user),
         )
         .first()
     )
     if machine is None:
         raise HTTPException(status_code=404, detail="Machine not found")
     return machine
-
-
-def serialize_organization(organization: Organization):
-    return {
-        "id": organization.id,
-        "name": organization.name,
-        "created_at": organization.created_at,
-    }
 
 
 def serialize_machine(machine: Machine):
@@ -195,29 +179,6 @@ def serialize_machine(machine: Machine):
         "last_seen_at": machine.last_seen_at,
         "created_at": machine.created_at,
     }
-
-
-def ensure_organization_for_user(db: Session, user: User, organization_name: str | None = None) -> Organization:
-    organization = None
-    if user.default_organization_id:
-        organization = db.query(Organization).filter(Organization.id == user.default_organization_id).first()
-
-    if organization is None:
-        organization_id = f"user_{user.id}"
-        organization = db.query(Organization).filter(Organization.id == organization_id).first()
-        if organization is None:
-            organization = Organization(
-                id=organization_id,
-                name=organization_name or f"{user.email}'s workspace",
-            )
-            db.add(organization)
-            db.flush()
-
-    if user.default_organization_id != organization.id:
-        user.default_organization_id = organization.id
-        db.flush()
-
-    return organization
 
 
 def calculate_service_status(health: ServiceHealthCreate):
@@ -502,7 +463,7 @@ def get_incident_or_404(db: Session, incident_id: int, user: User):
         db.query(Incident)
         .filter(
             Incident.id == incident_id,
-            Incident.user_id == user.id,
+            tenant_clause(Incident, user),
         )
         .first()
     )
@@ -518,7 +479,7 @@ def get_report_or_404(db: Session, report_id: int, user: User):
         db.query(AnalysisReport)
         .filter(
             AnalysisReport.id == report_id,
-            AnalysisReport.user_id == user.id,
+            tenant_clause(AnalysisReport, user),
         )
         .first()
     )
@@ -663,45 +624,6 @@ def get_me(current_user: User = Depends(get_current_user)):
     return serialize_user(current_user)
 
 
-@app.get("/organizations/current")
-def get_current_organization(current_user: User = Depends(get_current_user)):
-    db = SessionLocal()
-    try:
-        organization = ensure_organization_for_user(db, current_user)
-        db.commit()
-        return serialize_organization(organization)
-    finally:
-        db.close()
-
-
-@app.patch("/organizations/current")
-def update_current_organization(
-    payload: OrganizationUpdate,
-    current_user: User = Depends(get_current_user),
-):
-    name = payload.name.strip()
-    if not name:
-        raise HTTPException(status_code=400, detail="Organization name cannot be empty")
-
-    db = SessionLocal()
-    try:
-        organization = ensure_organization_for_user(db, current_user)
-        # Only the organization owner may change organization settings.
-        # All current organizations are personal (owner id is user_<user id>).
-        if organization.id != f"user_{current_user.id}":
-            raise HTTPException(
-                status_code=403,
-                detail="Only organization owners or admins can rename the organization",
-            )
-
-        organization.name = name
-        db.commit()
-        db.refresh(organization)
-        return serialize_organization(organization)
-    finally:
-        db.close()
-
-
 @app.get("/agent/verify")
 def verify_agent_machine(
     machine: Machine = Depends(get_agent_machine),
@@ -743,12 +665,11 @@ def get_machines(
 @app.post("/machines", response_model=MachineCreateResponse)
 def create_machine(
     payload: MachineCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     db = SessionLocal()
     try:
-        organization = ensure_organization_for_user(db, current_user)
-        organization_id = organization.id
+        organization_id = current_user.workspace_id
         existing_machine = (
             db.query(Machine)
             .filter(
@@ -786,7 +707,7 @@ def create_machine(
 @app.post("/machines/{machine_id}/rotate-key")
 def rotate_machine_key(
     machine_id: UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     db = SessionLocal()
     try:
@@ -824,7 +745,7 @@ def rotate_machine_key(
 @app.post("/machines/{machine_id}/reactivate", response_model=MachineCreateResponse)
 def reactivate_machine(
     machine_id: UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     db = SessionLocal()
     try:
@@ -860,7 +781,7 @@ def reactivate_machine(
 @app.delete("/machines/{machine_id}")
 def revoke_machine(
     machine_id: UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     db = SessionLocal()
     try:
@@ -868,7 +789,7 @@ def revoke_machine(
             db.query(Machine)
             .filter(
                 Machine.id == machine_id,
-                Machine.organization_id == tenant_organization_id(current_user),
+                Machine.organization_id == current_user.workspace_id,
             )
             .first()
         )
@@ -899,8 +820,8 @@ def get_metrics(
             db.query(Metric, Machine)
             .join(Machine, Metric.machine_id == Machine.id)
             .filter(
-                Metric.organization_id == tenant_organization_id(current_user),
-                Machine.organization_id == tenant_organization_id(current_user),
+                Metric.organization_id == current_user.workspace_id,
+                Machine.organization_id == current_user.workspace_id,
             )
         )
 
@@ -1273,8 +1194,8 @@ def get_logs(
             db.query(LogEntry, Machine)
             .join(Machine, LogEntry.machine_id == Machine.id)
             .filter(
-                LogEntry.organization_id == tenant_organization_id(current_user),
-                Machine.organization_id == tenant_organization_id(current_user),
+                LogEntry.organization_id == current_user.workspace_id,
+                Machine.organization_id == current_user.workspace_id,
             )
         )
 

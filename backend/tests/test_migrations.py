@@ -35,7 +35,7 @@ with engine.begin() as connection:
 command.upgrade(config, "head")
 with engine.connect() as connection:
     version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0006_incident_workflow", version
+    assert version == "0007_teams", version
     for table in ("services", "metrics", "logs", "incidents", "analysis_reports"):
         count = connection.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar_one()
         assert count == 1, (table, count)
@@ -43,6 +43,9 @@ with engine.connect() as connection:
         assert row[0] is not None and row[1] is not None and row[2] is not None, (table, row)
     org_id = connection.execute(text("SELECT org_id FROM services LIMIT 1")).scalar_one()
     assert org_id == "org_legacy", org_id
+    owners = connection.execute(text("SELECT user_id FROM organization_members WHERE org_id = 'org_legacy' AND role = 'owner'")).fetchall()
+    creator = connection.execute(text("SELECT created_by_user_id FROM machines WHERE org_id = 'org_legacy'")).scalar_one()
+    assert [row[0] for row in owners] == [creator], owners
 engine.dispose()
 print("MIGRATION_OK")
 """

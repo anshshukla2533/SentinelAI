@@ -11,8 +11,11 @@ import { LogsPage } from '../pages/Logs';
 import { AlertsPage } from '../pages/Alerts';
 import { ReportsPage } from '../pages/Reports';
 import { SettingsPage } from '../pages/Settings';
+import { WorkspaceProvider } from '../workspace';
 import { WorkspaceDataProvider } from '../hooks/useWorkspaceData';
 import { WorkspaceFilterProvider } from '../workspaceFilter';
+import { InvitePage } from '../pages/Invite';
+import { TeamPage } from '../pages/Team';
 import { NotFoundPage } from '../pages/NotFound';
 import { DocsPage } from '../pages/Docs';
 import { AddSystemPage } from '../pages/AddSystem';
@@ -32,16 +35,19 @@ export function AppRoutes() {
             path="/signup/*"
             element={<SignupPage />}
           />
+          <Route path="/invite" element={<InvitePage />} />
           <Route path="/docs" element={<DocsPage />} />
           <Route
             path="/dashboard"
             element={
               <PrivateRoute>
-                <WorkspaceFilterProvider>
-                  <WorkspaceDataProvider>
-                    <DashboardLayout />
-                  </WorkspaceDataProvider>
-                </WorkspaceFilterProvider>
+                <WorkspaceProvider>
+                  <WorkspaceFilterProvider>
+                    <WorkspaceDataProvider>
+                      <DashboardLayout />
+                    </WorkspaceDataProvider>
+                  </WorkspaceFilterProvider>
+                </WorkspaceProvider>
               </PrivateRoute>
             }
           >
@@ -52,6 +58,7 @@ export function AppRoutes() {
             <Route path="logs" element={<LogsPage />} />
             <Route path="alerts" element={<AlertsPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="team" element={<TeamPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />

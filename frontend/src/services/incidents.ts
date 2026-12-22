@@ -20,6 +20,14 @@ export async function updateIncidentStatus(incidentId: number, status: string, a
   );
 }
 
+export async function assignIncident(incidentId: number, userId: number | null, authToken?: string | null) {
+  return apiRequest<{ id: number; assignee_user_id: number | null }>(`/incidents/${incidentId}/assignee`, {
+    method: 'PUT',
+    json: { user_id: userId },
+    authToken,
+  });
+}
+
 export async function addIncidentNote(incidentId: number, message: string, authToken?: string | null) {
   return apiRequest<IncidentEventRecord>(`/incidents/${incidentId}/notes`, {
     method: 'POST',

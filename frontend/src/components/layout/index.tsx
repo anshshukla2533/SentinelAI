@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, FileText, Gauge, LogOut, Menu, Plus, ScrollText, Search, Server, Settings, Siren, X } from 'lucide-react';
+import { Activity, FileText, Gauge, LogOut, Menu, Plus, ScrollText, Search, Server, Settings, Siren, Users, X } from 'lucide-react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth';
 import { relativeTime } from '../../format';
@@ -7,6 +7,7 @@ import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
 import { ThemeToggle } from '../../theme';
 import type { SearchRecord } from '../../types';
+import { openWorkspace, useWorkspace } from '../../workspace';
 import { useWorkspaceFilter } from '../../workspaceFilter';
 import { BrandMark, Notice } from '../common';
 
@@ -17,6 +18,7 @@ const NAV = [
   { to: '/dashboard/alerts', label: 'Incidents', icon: Siren },
   { to: '/dashboard/logs', label: 'Logs', icon: ScrollText },
   { to: '/dashboard/reports', label: 'Risk reports', icon: FileText },
+  { to: '/dashboard/team', label: 'Team', icon: Users },
   { to: '/dashboard/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -95,6 +97,21 @@ function WorkspaceSearch() {
   );
 }
 
+function WorkspaceSwitcher() {
+  const { workspace, workspaces } = useWorkspace();
+  if (workspaces.length < 2) return <p className="truncate px-3 text-sm text-rail-muted" title={workspace.name}>{workspace.name}</p>;
+  return (
+    <select
+      aria-label="Workspace"
+      value={workspace.id}
+      onChange={(event) => openWorkspace(event.target.value)}
+      className="min-h-[2.5rem] w-full truncate rounded-md border border-rail-ink/30 bg-rail px-2.5 text-sm font-semibold text-rail-ink"
+    >
+      {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select>
+  );
+}
+
 function MachineFilter() {
   const { selectedMachineId, setSelectedMachineId } = useWorkspaceFilter();
   const { machines } = useWorkspaceData();
@@ -109,6 +126,7 @@ function MachineFilter() {
 export function DashboardLayout() {
   const { user, logout } = useAuth();
   const { error, updatedAt } = useWorkspaceData();
+  const { canManage } = useWorkspace();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -131,7 +149,8 @@ export function DashboardLayout() {
       <a href="#main" className="btn btn-primary fixed left-3 top-3 z-50 -translate-y-20 focus:translate-y-0">Skip to content</a>
 
       <aside className="on-rail fixed inset-y-0 left-0 hidden w-60 flex-col bg-rail p-3 text-rail-ink lg:flex">
-        <Link to="/dashboard" className="mb-5 flex items-center gap-2.5 px-3 pt-2 text-lg font-bold"><BrandMark /> Sentinel AI</Link>
+        <Link to="/dashboard" className="mb-3 flex items-center gap-2.5 px-3 pt-2 text-lg font-bold"><BrandMark /> Sentinel AI</Link>
+        <div className="mb-4"><WorkspaceSwitcher /></div>
         <div className="flex-1 overflow-y-auto"><Navigation /></div>
         {account}
       </aside>
@@ -143,7 +162,7 @@ export function DashboardLayout() {
             {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />} Menu
           </button>
         </div>
-        {menuOpen ? <div id="mobile-menu" className="space-y-3 border-t border-rail-ink/15 p-3"><Navigation onNavigate={() => setMenuOpen(false)} />{account}</div> : null}
+        {menuOpen ? <div id="mobile-menu" className="space-y-3 border-t border-rail-ink/15 p-3"><WorkspaceSwitcher /><Navigation onNavigate={() => setMenuOpen(false)} />{account}</div> : null}
       </div>
 
       <header className="sticky top-0 z-20 border-b border-line bg-ground">
@@ -152,7 +171,7 @@ export function DashboardLayout() {
           <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
             <MachineFilter />
             <ThemeToggle />
-            <Link to="/dashboard/add-system" className="btn btn-primary" aria-label="Add machine"><Plus className="h-4 w-4" /><span className="hidden md:inline">Add machine</span></Link>
+            {canManage ? <Link to="/dashboard/add-system" className="btn btn-primary" aria-label="Add machine"><Plus className="h-4 w-4" /><span className="hidden md:inline">Add machine</span></Link> : null}
           </div>
         </div>
       </header>

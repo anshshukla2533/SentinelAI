@@ -20,6 +20,7 @@ class Incident(Base):
     source = Column(String(20), nullable=False, default="health", server_default="health")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+    assignee_user_id = Column(Integer, nullable=True)
 
 
 class IncidentEvent(Base):

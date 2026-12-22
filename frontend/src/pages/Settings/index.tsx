@@ -1,34 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../../auth';
 import { ConfirmButton, EmptyState, Field, Notice, PageHeader, Panel, SelectField, Skeleton, StatusBadge } from '../../components/common';
-import { errorMessage, fullTime, relativeTime } from '../../format';
+import { fullTime, relativeTime } from '../../format';
+import { useAction } from '../../hooks/useAction';
 import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
 import { createMaintenanceWindow, endMaintenanceWindow } from '../../services/maintenance';
 import { createChannel, deleteChannel, setChannelEnabled, testChannel, type ChannelInput } from '../../services/notifications';
 import { renameOrganization } from '../../services/organizations';
-import type { ChannelRecord, MaintenanceRecord, OrganizationRecord } from '../../types';
-
-type Feedback = { tone: 'error' | 'success'; text: string } | null;
-
-/** Runs a mutation with one busy flag and one feedback message per section. */
-function useAction() {
-  const { getToken } = useAuth();
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback>(null);
-  const run = async (action: (token: string | null) => Promise<Feedback>) => {
-    setBusy(true);
-    setFeedback(null);
-    try {
-      setFeedback(await action(await getToken()));
-    } catch (error) {
-      setFeedback({ tone: 'error', text: errorMessage(error, 'Something went wrong. Try again.') });
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, feedback, run };
-}
+import type { ChannelRecord, MaintenanceRecord } from '../../types';
+import { useWorkspace } from '../../workspace';
 
 const CHANNEL_TYPES: Record<ChannelInput['type'], { label: string; field: string; placeholder: string }> = {
   email: { label: 'Email', field: 'Email address', placeholder: 'ops@example.com' },
@@ -41,6 +22,7 @@ const NEW_CHANNEL: ChannelInput = { type: 'email', name: '', destination: '', mi
 
 function NotificationSettings() {
   const { data, error, refresh } = useApi<ChannelRecord[]>('/notification-channels', 30000);
+  const { canManage } = useWorkspace();
   const { busy, feedback, run } = useAction();
   const [form, setForm] = useState<ChannelInput | null>(null);
 
@@ -64,7 +46,7 @@ function NotificationSettings() {
   });
 
   return (
-    <Panel title="Notifications" description="Each incident sends one message when it opens, gets worse, or resolves. Failed messages are retried." action={form ? undefined : <button type="button" className="btn" onClick={() => setForm(NEW_CHANNEL)}>Add channel</button>}>
+    <Panel title="Notifications" description="Each incident sends one message when it opens, gets worse, or resolves. Failed messages are retried." action={form || !canManage ? undefined : <button type="button" className="btn" onClick={() => setForm(NEW_CHANNEL)}>Add channel</button>}>
       {feedback ? <Notice tone={feedback.tone}>{feedback.text}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       {form ? (
@@ -108,11 +90,11 @@ function NotificationSettings() {
                   <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted"><StatusBadge status={channel.last_delivery.state === 'sending' ? 'pending' : channel.last_delivery.state} /> {relativeTime(channel.last_delivery.created_at)}{channel.last_delivery.error ? `: ${channel.last_delivery.error}` : ''}</p>
                 ) : null}
               </div>
-              <div className="flex flex-wrap gap-2">
+              {canManage ? <div className="flex flex-wrap gap-2">
                 <button type="button" className="btn btn-small" disabled={busy} onClick={() => test(channel)}>Send test</button>
                 <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run(async (token) => { await setChannelEnabled(channel.id, !channel.enabled, token); refresh(); return null; })}>{channel.enabled ? 'Turn off' : 'Turn on'}</button>
                 <ConfirmButton label="Delete" confirmLabel="Delete channel" disabled={busy} onConfirm={() => void run(async (token) => { await deleteChannel(channel.id, token); refresh(); return null; })} />
-              </div>
+              </div> : null}
             </li>
           ))}
         </ul>
@@ -124,6 +106,7 @@ function NotificationSettings() {
 const LENGTHS = [[30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [480, '8 hours'], [1440, '1 day']] as const;
 
 function MaintenanceSettings() {
+  const { canManage } = useWorkspace();
   const { machines, machineName } = useWorkspaceData();
   const { data, error, refresh } = useApi<MaintenanceRecord[]>('/maintenance-windows', 30000);
   const { busy, feedback, run } = useAction();
@@ -159,12 +142,12 @@ function MaintenanceSettings() {
           {data.map((item) => (
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div><p className="font-semibold">{machineName(item.machine_id)}: {item.reason}</p><p className="text-sm text-muted">{fullTime(item.starts_at)} to {fullTime(item.ends_at)}</p></div>
-              <ConfirmButton label="End" confirmLabel="End maintenance" disabled={busy} onConfirm={() => void run(async (token) => { await endMaintenanceWindow(item.id, token); refresh(); return null; })} />
+              {canManage ? <ConfirmButton label="End" confirmLabel="End maintenance" disabled={busy} onConfirm={() => void run(async (token) => { await endMaintenanceWindow(item.id, token); refresh(); return null; })} /> : null}
             </li>
           ))}
         </ul>
       ) : null}
-      {choices.length ? (
+      {!canManage ? (data?.length ? null : <p className="text-sm text-muted">Nothing is scheduled.</p>) : choices.length ? (
         <form onSubmit={schedule}>
           <div className="grid gap-4 sm:grid-cols-2">
             <SelectField label="Machine" value={machineId} onChange={(event) => setMachineId(event.target.value)} required>
@@ -184,30 +167,29 @@ function MaintenanceSettings() {
   );
 }
 
-function OrganizationForm({ organization }: { organization: OrganizationRecord }) {
-  const { user } = useAuth();
+function WorkspaceSettings() {
+  const { workspace, isOwner, refreshWorkspaces } = useWorkspace();
   const { busy, feedback, run } = useAction();
-  const [name, setName] = useState(organization.name);
-  const isOwner = organization.id === `user_${user?.id}`;
+  const [name, setName] = useState(workspace.name);
   return (
-    <form onSubmit={(event) => { event.preventDefault(); void run(async (token) => { setName((await renameOrganization(name.trim(), token)).name); return { tone: 'success', text: 'Workspace name saved.' }; }); }}>
+    <form onSubmit={(event) => { event.preventDefault(); void run(async (token) => { setName((await renameOrganization(name.trim(), token)).name); refreshWorkspaces(); return { tone: 'success', text: 'Workspace name saved.' }; }); }}>
       {feedback ? <Notice tone={feedback.tone}>{feedback.text}</Notice> : null}
       <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} disabled={!isOwner || busy} hint={isOwner ? undefined : 'Only the owner can rename this workspace.'} />
-      <button type="submit" className="btn mt-3" disabled={!isOwner || busy || !name.trim()}>Save name</button>
+      {isOwner ? <button type="submit" className="btn mt-3" disabled={busy || !name.trim()}>Save name</button> : null}
     </form>
   );
 }
 
 export function SettingsPage() {
   const { user } = useAuth();
-  const organization = useApi<OrganizationRecord>('/organizations/current');
+  const { canManage } = useWorkspace();
   return (
     <div className="max-w-4xl space-y-6">
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" description={canManage ? undefined : 'You can view these settings. Workspace admins can change them.'} />
       <NotificationSettings />
       <MaintenanceSettings />
       <Panel title="Workspace">
-        {organization.data ? <OrganizationForm organization={organization.data} /> : organization.error ? <Notice tone="error">{organization.error}</Notice> : <Skeleton rows={2} />}
+        <WorkspaceSettings />
       </Panel>
       <Panel title="Account">
         <p>Signed in as <strong className="break-all">{user?.email}</strong></p>

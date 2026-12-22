@@ -4,9 +4,9 @@
 > It builds on `docs/PROJECT_ANALYSIS.md`, `docs/IMPLEMENTATION_PLAN.md`, and the current implementation.
 >
 > **Status, 2026-12-22.** The assessment below describes the project before this work.
-> Core of these items is implemented: P0-1 to P0-7, P1-2, P1-4, P1-6, P1-7, and P1-8 (`deploy/`).
-> Still open inside them: incident assignees (P0-6), risk digests and removing the agent's email target (P0-2), agent version reporting (P1-2), and incident links in the Logs page (P1-7).
-> Not started: P1-1 teams, P1-3 service detail and custom thresholds, P1-5 backend modularisation, P1-9 frontend and end-to-end tests, and all of P2 and P3.
+> Core of these items is implemented: P0-1 to P0-7, P1-1, P1-2, P1-4, P1-6, P1-7, and P1-8 (`deploy/`).
+> Still open inside them: a read-only viewer role, an audit log, and ownership transfer (P1-1), risk digests and removing the agent's email target (P0-2), agent version reporting (P1-2), and incident links in the Logs page (P1-7).
+> Not started: P1-3 service detail and custom thresholds, P1-5 backend modularisation, P1-9 frontend and end-to-end tests, and all of P2 and P3.
 
 ---
 

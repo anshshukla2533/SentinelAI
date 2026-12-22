@@ -4,9 +4,11 @@ import { EmptyState, PageHeader, Panel, Skeleton, StatusBadge } from '../../comp
 import { MetricHistory, ReportingStrip, StripLegend } from '../../components/monitoring';
 import { plural, relativeTime } from '../../format';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
+import { useWorkspace } from '../../workspace';
 import { useWorkspaceFilter } from '../../workspaceFilter';
 
 export function DashboardPage() {
+  const { canManage } = useWorkspace();
   const { selectedMachineId } = useWorkspaceFilter();
   const { machines, activeIncidents, activity, loading, updatedAt } = useWorkspaceData();
   const fleet = machines.filter((machine) => machine.status !== 'revoked' && (!selectedMachineId || machine.id === selectedMachineId));
@@ -17,12 +19,12 @@ export function DashboardPage() {
   if (!machines.length) {
     return (
       <>
-        <PageHeader title="Connect your first machine" />
+        <PageHeader title={canManage ? 'Connect your first machine' : 'No machines yet'} />
         <div className="panel">
           <EmptyState
             title="Nothing is being monitored yet"
-            text="Register a machine, then run the agent on it. Its metrics, logs, and health appear here within seconds."
-            action={<Link to="/dashboard/add-system" className="btn btn-primary">Add machine</Link>}
+            text={canManage ? 'Register a machine, then run the agent on it. Its metrics, logs, and health appear here within seconds.' : 'A workspace admin needs to add the first machine.'}
+            action={canManage ? <Link to="/dashboard/add-system" className="btn btn-primary">Add machine</Link> : undefined}
           />
         </div>
       </>

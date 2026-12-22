@@ -7,12 +7,13 @@ from sqlalchemy.orm import Session
 from app.core.clerk import verify_clerk_token
 from .core.time import as_utc, utcnow
 from .database import SessionLocal
-from .models import Machine, Organization, User
+from .models import Machine, Organization, OrganizationMember, User
 from .notifications import deliver_pending
 from .offline import mark_recovered
 
 # Must stay well below SENTINEL_OFFLINE_AFTER, or live machines look offline.
 HEARTBEAT_WRITE_SECONDS = 10
+PLACEHOLDER_EMAIL_DOMAIN = "@clerk.sentinel.local"
 
 
 def get_db():
@@ -50,9 +51,18 @@ def _extract_bearer_token(authorization: str | None) -> str | None:
 
 def _email_from_clerk_claims(claims: dict, clerk_user_id: str) -> str:
     email = claims.get("email") or claims.get("primary_email_address")
-    if isinstance(email, str) and email:
+    # An unverified address proves nothing, and accounts and invitations are matched by email.
+    if isinstance(email, str) and email and str(claims.get("email_verified")).lower() != "false":
         return email.lower()
-    return f"{clerk_user_id}@clerk.sentinel.local"
+    return f"{clerk_user_id}{PLACEHOLDER_EMAIL_DOMAIN}"
+
+
+def membership_role(db: Session, user_id: int, organization_id: str) -> str | None:
+    return (
+        db.query(OrganizationMember.role)
+        .filter(OrganizationMember.organization_id == organization_id, OrganizationMember.user_id == user_id)
+        .scalar()
+    )
 
 
 def _resolve_clerk_user(db: Session, claims: dict) -> User:
@@ -75,6 +85,12 @@ def _resolve_clerk_user(db: Session, claims: dict) -> User:
     elif user.clerk_user_id is None:
         user.clerk_user_id = clerk_user_id
         db.flush()
+    elif (
+        user.email != email
+        and not email.endswith(PLACEHOLDER_EMAIL_DOMAIN)
+        and db.query(User.id).filter(User.email == email).first() is None
+    ):
+        user.email = email
 
     organization_id = f"user_{user.id}"
     organization = db.query(Organization).filter(Organization.id == organization_id).first()
@@ -86,6 +102,9 @@ def _resolve_clerk_user(db: Session, claims: dict) -> User:
         )
         db.add(organization)
         db.flush()
+
+    if membership_role(db, user.id, organization_id) is None:
+        db.add(OrganizationMember(organization_id=organization_id, user_id=user.id, role="owner"))
 
     if user.default_organization_id != organization.id:
         user.default_organization_id = organization.id
@@ -102,8 +121,10 @@ def _user_from_clerk_token(db: Session, token: str) -> User:
 
 def get_current_user(
     authorization: str | None = Header(default=None),
+    x_workspace_id: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> User:
+    """The signed-in user, acting in the requested workspace or in their own by default."""
     token = _extract_bearer_token(authorization)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
@@ -111,7 +132,24 @@ def get_current_user(
     if token.count(".") != 2:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token")
 
-    return _user_from_clerk_token(db, token)
+    user = _user_from_clerk_token(db, token)
+    user.workspace_id = x_workspace_id or user.default_organization_id
+    user.workspace_role = membership_role(db, user.id, user.workspace_id)
+    if user.workspace_role is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this workspace")
+    return user
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    if user.workspace_role not in {"owner", "admin"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only workspace admins can do this")
+    return user
+
+
+def require_owner(user: User = Depends(get_current_user)) -> User:
+    if user.workspace_role != "owner":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the workspace owner can do this")
+    return user
 
 
 def get_agent_user(

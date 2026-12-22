@@ -19,6 +19,7 @@ export type MetricRecord = {
 export type OrganizationRecord = {
   id: string;
   name: string;
+  role: 'owner' | 'admin' | 'member';
   created_at?: string | null;
 };
 
@@ -80,6 +81,7 @@ export type IncidentRecord = {
   severity: string;
   status: string;
   source: 'health' | 'analysis' | 'offline';
+  assignee_user_id?: number | null;
   created_at?: string | null;
   resolved_at?: string | null;
 };
@@ -110,7 +112,7 @@ export type ConnectionStatus = 'online' | 'stale' | 'offline' | 'never_connected
 
 export type IncidentEventRecord = {
   id: number;
-  kind: 'opened' | 'severity' | 'status' | 'note' | 'resolved';
+  kind: 'opened' | 'severity' | 'status' | 'note' | 'assigned' | 'resolved';
   message: string;
   actor?: string | null;
   created_at: string;
@@ -180,3 +182,19 @@ export type SearchRecord = {
   incidents: { id: number; title: string; severity: string; status: string }[];
   logs: { id: number; message: string; service_name: string }[];
 };
+
+export type MemberRecord = {
+  user_id: number;
+  email: string;
+  role: 'owner' | 'admin' | 'member';
+  joined_at: string;
+};
+
+export type InvitationRecord = {
+  id: number;
+  email: string;
+  role: 'admin' | 'member';
+  expires_at: string;
+};
+
+export type CreatedInvitation = InvitationRecord & { token: string; emailed: boolean };

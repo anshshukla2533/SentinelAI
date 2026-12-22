@@ -10,6 +10,7 @@ const SECTIONS = [
   ['telemetry', 'What is collected'],
   ['incidents', 'Incidents'],
   ['notifications', 'Notifications'],
+  ['teams', 'Teams'],
   ['api', 'API reference'],
   ['troubleshooting', 'Troubleshooting'],
 ];
@@ -25,6 +26,8 @@ const ENDPOINTS = [
   ['GET', '/incidents', 'List incidents', 'Session'],
   ['GET', '/incidents/{id}/context', 'Timeline, metrics, and logs around an incident', 'Session'],
   ['GET', '/reports', 'List risk reports', 'Session'],
+  ['PUT', '/incidents/{id}/assignee', 'Assign an incident', 'Session'],
+  ['GET', '/organizations', 'List your workspaces', 'Session'],
   ['GET', '/health', 'Is the process alive', 'None'],
   ['GET', '/ready', 'Can it reach the database', 'None'],
 ];
@@ -104,6 +107,16 @@ export function DocsPage() {
             <p>Email also needs the <code>SENTINEL_SMTP_*</code> settings on the backend.</p>
           </Section>
 
+          <Section id="teams">
+            <p>Open <strong>Team</strong> to invite someone. They get a personal link that works once, for the invited email address only, and expires after 7 days. If the backend has email set up, the link is sent for you. Otherwise, send it yourself.</p>
+            <ul className="list-disc space-y-2 pl-5">
+              <li><strong>Members</strong> see everything, work on incidents, and add notes.</li>
+              <li><strong>Admins</strong> also manage machines, notification channels, and maintenance, and invite members.</li>
+              <li><strong>The owner</strong> also invites admins, changes roles, removes people, and renames the workspace.</li>
+            </ul>
+            <p>Everyone keeps their own workspace and switches between workspaces in the menu. Machines keep reporting when the person who added them leaves.</p>
+          </Section>
+
           <Section id="api">
             <div className="panel overflow-x-auto">
               <table className="data-table">
@@ -111,7 +124,7 @@ export function DocsPage() {
                 <tbody>{ENDPOINTS.map(([method, path, purpose, access]) => <tr key={method + path}><td className="font-mono">{method}</td><td className="whitespace-nowrap font-mono">{path}</td><td>{purpose}</td><td className="whitespace-nowrap text-muted">{access}</td></tr>)}</tbody>
               </table>
             </div>
-            <p>Send a machine code as <code>Authorization: Bearer …</code>. The full interactive reference is at <a className="link" href={`${API_BASE_URL}/docs`}>{API_BASE_URL}/docs</a>.</p>
+            <p>Send a machine code as <code>Authorization: Bearer …</code>. Session requests use your own workspace unless you add an <code>X-Workspace-Id</code> header. The full interactive reference is at <a className="link" href={`${API_BASE_URL}/docs`}>{API_BASE_URL}/docs</a>.</p>
           </Section>
 
           <Section id="troubleshooting">

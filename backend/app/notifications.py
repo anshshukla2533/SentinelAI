@@ -96,7 +96,7 @@ def _post_json(url: str, body: dict) -> None:
         raise DeliveryError("Webhook could not be reached")
 
 
-def _send_email(target: str, payload: dict) -> None:
+def send_email(target: str, subject: str, body: str) -> None:
     smtp = config.get_smtp_settings()
     if smtp is None:
         raise DeliveryError("SMTP is not configured", retry=False)
@@ -104,10 +104,10 @@ def _send_email(target: str, payload: dict) -> None:
         raise DeliveryError("SMTP is not configured correctly", retry=False)
 
     message = EmailMessage()
-    message["Subject"] = " ".join(f"[SentinelAI] {payload['title']}".split())
+    message["Subject"] = " ".join(f"[SentinelAI] {subject}".split())
     message["From"] = smtp["from"]
     message["To"] = target
-    message.set_content(format_text(payload))
+    message.set_content(body)
     try:
         with smtplib.SMTP(smtp["host"], smtp["port"], timeout=smtp["timeout"]) as client:
             if smtp["use_tls"]:
@@ -130,7 +130,7 @@ def format_text(payload: dict) -> str:
 
 def _send(channel_type: str, destination: str, payload: dict) -> None:
     if channel_type == "email":
-        _send_email(destination, payload)
+        send_email(destination, payload["title"], format_text(payload))
     elif channel_type == "slack":
         text = format_text(payload).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         _post_json(destination, {"text": text})
