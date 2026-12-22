@@ -41,7 +41,33 @@ METRICS_RETENTION_DAYS = _env_int("SENTINEL_METRICS_RETENTION_DAYS", 14)
 LOGS_RETENTION_DAYS = _env_int("SENTINEL_LOGS_RETENTION_DAYS", 30)
 REPORTS_RETENTION_DAYS = _env_int("SENTINEL_REPORTS_RETENTION_DAYS", 30)
 INCIDENTS_RETENTION_DAYS = _env_int("SENTINEL_INCIDENTS_RETENTION_DAYS", 180)
-CLEANUP_ON_STARTUP = os.getenv("SENTINEL_CLEANUP_ON_STARTUP", "false").strip().lower() in {"1", "true", "yes"}
+NOTIFICATIONS_RETENTION_DAYS = _env_int("SENTINEL_NOTIFICATIONS_RETENTION_DAYS", 30)
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    return raw in {"1", "true", "yes"} if raw else default
+
+
+# Turn off when a deployment runs `python -m app.migrations` as its own step.
+MIGRATE_ON_STARTUP = _env_bool("SENTINEL_MIGRATE_ON_STARTUP", True)
+# Public path prefix when a proxy strips it before forwarding, for example /api.
+ROOT_PATH = os.getenv("SENTINEL_ROOT_PATH", "").rstrip("/")
+CLEANUP_ON_STARTUP = _env_bool("SENTINEL_CLEANUP_ON_STARTUP", False)
+
+# Offline checks and notification retries.
+BACKGROUND_CHECKS = _env_bool("SENTINEL_BACKGROUND_CHECKS", True)
+BACKGROUND_INTERVAL_SECONDS = max(5, _env_int("SENTINEL_BACKGROUND_INTERVAL", 15))
+OFFLINE_AFTER_SECONDS = max(30, _env_int("SENTINEL_OFFLINE_AFTER", 90))
+NOTIFICATIONS_ENABLED = _env_bool("SENTINEL_NOTIFICATIONS_ENABLED", True)
+# Webhooks to loopback/private addresses are useful locally but unsafe on a shared server.
+ALLOW_PRIVATE_WEBHOOKS = _env_bool("SENTINEL_ALLOW_PRIVATE_WEBHOOKS", not IS_PRODUCTION)
+
+REPORT_COOLDOWN_MINUTES = _env_int("SENTINEL_REPORT_COOLDOWN_MINUTES", 15)
+
+# Request limits. The rate limit is per credential and per worker process; 0 disables it.
+RATE_LIMIT_PER_MINUTE = _env_int("SENTINEL_RATE_LIMIT_PER_MINUTE", 1200)
+MAX_BODY_BYTES = _env_int("SENTINEL_MAX_BODY_BYTES", 65536)
 
 LOG_LEVEL = os.getenv("SENTINEL_LOG_LEVEL", "INFO").strip().upper() or "INFO"
 

@@ -30,6 +30,8 @@ export type MachineRecord = {
   hostname: string;
   key_prefix: string;
   status: string;
+  connection_status: ConnectionStatus;
+  offline_since?: string | null;
   last_seen_at?: string | null;
   created_at?: string | null;
 };
@@ -47,6 +49,9 @@ export type ServiceSummary = {
   status: string;
   created_at?: string | null;
   last_seen_at?: string | null;
+  machine_id: string;
+  machine_name?: string | null;
+  machine_connection?: ConnectionStatus | null;
   latest_metric?: MetricRecord | null;
   open_incidents_count: number;
 };
@@ -74,6 +79,7 @@ export type IncidentRecord = {
   title: string;
   severity: string;
   status: string;
+  source: 'health' | 'analysis' | 'offline';
   created_at?: string | null;
   resolved_at?: string | null;
 };
@@ -97,4 +103,80 @@ export type ReportRecord = {
   notification_sent: number;
   notification_error?: string | null;
   created_at?: string | null;
+  last_evaluated_at?: string | null;
+};
+
+export type ConnectionStatus = 'online' | 'stale' | 'offline' | 'never_connected' | 'revoked';
+
+export type IncidentEventRecord = {
+  id: number;
+  kind: 'opened' | 'severity' | 'status' | 'note' | 'resolved';
+  message: string;
+  actor?: string | null;
+  created_at: string;
+};
+
+export type ActivityRecord = {
+  start: string;
+  bucket_seconds: number;
+  machines: Record<string, (number | null)[]>;
+};
+
+export type HistoryPoint = {
+  time: string;
+  samples: number;
+  cpu_avg: number;
+  cpu_max: number;
+  memory_avg: number;
+  memory_max: number;
+  disk_avg: number | null;
+  disk_max: number | null;
+  network_in: number | null;
+  network_out: number | null;
+};
+
+export type HistoryRecord = {
+  range: string;
+  bucket_seconds: number;
+  start: string;
+  end: string;
+  points: HistoryPoint[];
+};
+
+export type DeliveryRecord = {
+  id: number;
+  channel_id: number | null;
+  incident_id: number | null;
+  event_type: string;
+  state: 'pending' | 'sending' | 'sent' | 'failed';
+  attempts: number;
+  error: string | null;
+  created_at: string;
+  sent_at: string | null;
+};
+
+export type ChannelRecord = {
+  id: number;
+  type: 'email' | 'webhook' | 'slack' | 'discord';
+  name: string;
+  destination: string;
+  enabled: boolean;
+  min_severity: 'info' | 'warning' | 'critical';
+  events: string[];
+  last_delivery: DeliveryRecord | null;
+};
+
+export type MaintenanceRecord = {
+  id: number;
+  machine_id: string;
+  service_name: string | null;
+  reason: string;
+  starts_at: string;
+  ends_at: string;
+};
+
+export type SearchRecord = {
+  machines: { id: string; name: string; hostname: string }[];
+  incidents: { id: number; title: string; severity: string; status: string }[];
+  logs: { id: number; message: string; service_name: string }[];
 };

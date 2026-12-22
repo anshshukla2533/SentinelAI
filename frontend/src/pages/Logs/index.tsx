@@ -1,104 +1,103 @@
-import { FormEvent, useState } from 'react';
-import { Card, EmptyStateMini, SectionCard } from '../../components/common';
-import { DataTable } from '../../components/logs';
-import { MetricTile } from '../../components/monitoring';
-import { useWorkspaceData, type LogFilters } from '../../hooks/useWorkspaceData';
+import { useState, type FormEvent } from 'react';
+import { Download } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { EmptyState, Field, Notice, PageHeader, SelectField, Skeleton } from '../../components/common';
+import { LogTable } from '../../components/logs';
+import { plural } from '../../format';
+import { useApi } from '../../hooks/useApi';
+import type { LogRecord } from '../../types';
 import { useWorkspaceFilter } from '../../workspaceFilter';
 
-const LOG_LEVELS = ['debug', 'info', 'warning', 'error', 'critical'];
+const LEVELS = ['debug', 'info', 'warning', 'error', 'critical'];
+const RANGES = [['1h', 'Last hour', 1], ['24h', 'Last 24 hours', 24], ['7d', 'Last 7 days', 168]] as const;
+const PAGE = 100;
+const MAX_ROWS = 500;
 
-export function LogsPage() {
+function csvCell(value: unknown) {
+  const text = String(value ?? '');
+  // A leading =, +, -, or @ would run as a formula in spreadsheet apps.
+  return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+}
+
+function downloadCsv(logs: LogRecord[]) {
+  const rows = logs.map((log) => [log.created_at, log.level, log.machine_name, log.service_name, log.message].map(csvCell).join(','));
+  const url = URL.createObjectURL(new Blob([['time,level,machine,service,message', ...rows].join('\r\n')], { type: 'text/csv' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'sentinel-logs.csv';
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function LogSearch() {
   const { selectedMachineId } = useWorkspaceFilter();
-  const [serviceInput, setServiceInput] = useState('');
-  const [levelInput, setLevelInput] = useState('');
-  const [filters, setFilters] = useState<LogFilters>({});
+  const [params, setParams] = useSearchParams();
+  const [text, setText] = useState(params.get('q') ?? '');
+  const [service, setService] = useState(params.get('service') ?? '');
+  const [limit, setLimit] = useState(PAGE);
+  const level = params.get('level') ?? '';
+  const range = params.get('range') ?? '';
 
-  const data = useWorkspaceData(selectedMachineId, filters);
-  const logs = data.logs;
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (params.get('q')) query.set('q', params.get('q')!);
+  if (params.get('service')) query.set('service_name', params.get('service')!);
+  if (level) query.set('level', level);
+  if (params.get('since')) query.set('since', params.get('since')!);
+  if (selectedMachineId) query.set('machine_id', selectedMachineId);
+  const { data, error, loading } = useApi<LogRecord[]>(`/logs?${query}`, 15000);
+  const logs = data ?? [];
+  const filtered = Boolean(params.get('q') || params.get('service') || level || range);
 
-  const handleApply = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const next: LogFilters = {};
-    if (serviceInput.trim()) next.serviceName = serviceInput.trim();
-    if (levelInput) next.level = levelInput;
-    setFilters(next);
-  };
-
-  const handleClear = () => {
-    setServiceInput('');
-    setLevelInput('');
-    setFilters({});
+  const apply = (nextLevel: string, nextRange: string) => {
+    const next = new URLSearchParams();
+    if (text.trim()) next.set('q', text.trim());
+    if (service.trim()) next.set('service', service.trim());
+    if (nextLevel) next.set('level', nextLevel);
+    const hours = RANGES.find(([value]) => value === nextRange)?.[2];
+    if (hours) {
+      next.set('range', nextRange);
+      next.set('since', new Date(Date.now() - hours * 3600000).toISOString());
+    }
+    setLimit(PAGE);
+    setParams(next);
   };
 
   return (
-    <div className="space-y-5">
-      <SectionCard title="Logs" subtitle="View and analyze all system logs in real time">
-        {data.error ? <div className="mb-4 rounded-2xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-100">{data.error}</div> : null}
-
-        <div className="grid gap-4 xl:grid-cols-5">
-          <MetricTile label="Total Logs" value={String(logs.length)} tone="violet" />
-          <MetricTile label="Critical" value={String(logs.filter((item) => item.level === 'critical').length)} tone="red" />
-          <MetricTile label="Warning" value={String(logs.filter((item) => item.level === 'warning').length)} tone="amber" />
-          <MetricTile label="Info" value={String(logs.filter((item) => item.level === 'info').length)} tone="cyan" />
-          <MetricTile label="Unique Devices" value={String(new Set(logs.map((item) => item.machine_id).filter(Boolean)).size)} tone="emerald" />
+    <>
+      <PageHeader title="Logs" description="Newest first, refreshed every 15 seconds.">
+        <button type="button" className="btn" disabled={!logs.length} onClick={() => downloadCsv(logs)}><Download className="h-4 w-4" /> Export CSV</button>
+      </PageHeader>
+      <form onSubmit={(event: FormEvent) => { event.preventDefault(); apply(level, range); }} className="mb-4 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_11rem_10rem_10rem_auto]">
+        <Field label="Message contains" type="search" value={text} onChange={(event) => setText(event.target.value)} maxLength={200} />
+        <Field label="Service" value={service} onChange={(event) => setService(event.target.value)} maxLength={120} placeholder="Exact name" />
+        <SelectField label="Level" value={level} onChange={(event) => apply(event.target.value, range)}>
+          <option value="">All levels</option>
+          {LEVELS.map((item) => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}
+        </SelectField>
+        <SelectField label="Time" value={range} onChange={(event) => apply(level, event.target.value)}>
+          <option value="">Any time</option>
+          {RANGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </SelectField>
+        <button type="submit" className="btn btn-primary">Search</button>
+      </form>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <section aria-label="Log entries" className={`panel overflow-x-auto transition-opacity ${loading && data ? 'opacity-60' : ''}`}>
+        {!data && loading ? <Skeleton rows={7} /> : logs.length ? <LogTable logs={logs} /> : (
+          <EmptyState title={filtered ? 'No logs match these filters' : 'No logs received yet'} text={filtered ? 'Try fewer words, another level, or a longer time.' : 'The agent sends its own activity log as soon as it starts.'} />
+        )}
+      </section>
+      {logs.length ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
+          <span>Showing {plural(logs.length, 'entry').replace('entrys', 'entries')}.{logs.length >= MAX_ROWS ? ' Narrow the search to see older ones.' : ''}</span>
+          {logs.length >= limit && limit < MAX_ROWS ? <button type="button" className="btn" disabled={loading} onClick={() => setLimit(limit + PAGE)}>Load more</button> : null}
         </div>
-
-        <div className="mt-5">
-          <Card title="Filters" subtitle="Filter logs by service and level">
-            <form className="grid gap-3 sm:grid-cols-[1.2fr_0.8fr_auto]" onSubmit={handleApply}>
-              <label className="block text-sm text-white/70">
-                Service name
-                <input
-                  value={serviceInput}
-                  onChange={(event) => setServiceInput(event.target.value)}
-                  placeholder="All services"
-                  className="mt-2 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none placeholder:text-white/35 focus:border-violet-300/40"
-                />
-              </label>
-              <label className="block text-sm text-white/70">
-                Level
-                <select
-                  value={levelInput}
-                  onChange={(event) => setLevelInput(event.target.value)}
-                  className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1224] px-3 py-2 text-sm text-white outline-none focus:border-violet-300/40"
-                >
-                  <option value="">All levels</option>
-                  {LOG_LEVELS.map((level) => (
-                    <option key={level} value={level}>{level}</option>
-                  ))}
-                </select>
-              </label>
-              <div className="flex items-end gap-2">
-                <button
-                  type="submit"
-                  className="h-10 rounded-xl bg-violet-500 px-4 text-sm font-semibold text-white transition hover:bg-violet-400"
-                >
-                  Apply filters
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClear}
-                  className="h-10 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-white transition hover:bg-white/10"
-                >
-                  Clear
-                </button>
-              </div>
-            </form>
-          </Card>
-        </div>
-
-        <div className="mt-5 grid gap-5 xl:grid-cols-[1.4fr_0.95fr]">
-          <Card title="Logs by severity" subtitle="Live log distribution">
-            {logs.length ? <div className="space-y-3">{(['critical', 'warning', 'error', 'info', 'debug'] as const).map((level) => <div key={level} className="flex justify-between rounded-xl border border-white/10 bg-white/5 px-4 py-3"><span className="capitalize">{level}</span><span className="font-semibold">{logs.filter((item) => item.level === level).length}</span></div>)}</div> : <EmptyStateMini text="No log data received yet." />}
-          </Card>
-        </div>
-
-        <div className="mt-5 grid gap-5 xl:grid-cols-[1.35fr_0.65fr]">
-          <Card title="Recent logs" subtitle="Latest entries from the backend">
-            {logs.length > 0 ? <DataTable rows={logs.slice(0, 20)} /> : <EmptyStateMini text="No logs match the current filters." />}
-          </Card>
-        </div>
-      </SectionCard>
-    </div>
+      ) : null}
+    </>
   );
+}
+
+/** Searches opened from the top bar change the URL, so remount to pick up the new text. */
+export function LogsPage() {
+  const [params] = useSearchParams();
+  return <LogSearch key={params.get('q') ?? ''} />;
 }

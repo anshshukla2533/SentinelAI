@@ -66,6 +66,8 @@ class MachineRead(BaseModel):
     hostname: str
     key_prefix: str
     status: str
+    connection_status: str
+    offline_since: Optional[datetime] = None
     last_seen_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
 

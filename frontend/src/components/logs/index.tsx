@@ -1,37 +1,21 @@
-import { StatusBadge, relativeTime } from '../common';
-import type { IncidentRecord, LogRecord } from '../../types';
+import { fullTime, relativeTime } from '../../format';
+import type { LogRecord } from '../../types';
+import { StatusBadge } from '../common';
 
-export function DataTable({ rows, alertMode }: { rows: Array<LogRecord | IncidentRecord>; alertMode?: boolean }) {
+export function LogTable({ logs }: { logs: LogRecord[] }) {
   return (
-    <div className="overflow-hidden rounded-[1.3rem] border border-white/10">
-      <div className="grid grid-cols-[1fr_0.7fr_0.8fr_1.1fr] gap-0 bg-white/5 px-4 py-3 text-xs uppercase tracking-[0.25em] text-white/45">
-        <div>{alertMode ? 'Alert' : 'Time'}</div>
-        <div>Device</div>
-        <div>Severity</div>
-        <div>{alertMode ? 'Status' : 'Message'}</div>
-      </div>
-      <div className="divide-y divide-white/10">
-        {rows.map((row) => (
-          <div key={row.id} className="grid grid-cols-[1fr_0.7fr_0.8fr_1.1fr] items-center px-4 py-4 text-sm">
-            {'message' in row ? (
-              <>
-                <div className="text-white/80">{relativeTime(row.created_at)}</div>
-                <div className="font-semibold">{row.service_name}</div>
-                <StatusBadge status={row.level} />
-                <div className="text-white/65">{row.message}</div>
-              </>
-            ) : (
-              <>
-                <div className="font-semibold">{row.title}</div>
-                <div className="text-white/70">{row.service_name}</div>
-                <StatusBadge status={row.severity} />
-                <div className="text-white/65">{row.status}</div>
-              </>
-            )}
-          </div>
+    <table className="data-table">
+      <thead><tr><th>Time</th><th>Level</th><th>Service</th><th className="w-full">Message</th></tr></thead>
+      <tbody>
+        {logs.map((log) => (
+          <tr key={log.id} className="[&>td]:align-top">
+            <td className="whitespace-nowrap text-muted" title={fullTime(log.created_at)}>{relativeTime(log.created_at)}</td>
+            <td><StatusBadge status={log.level} /></td>
+            <td className="whitespace-nowrap">{log.service_name}</td>
+            <td className="min-w-[16rem] break-words font-mono text-[0.8125rem] leading-5">{log.message}</td>
+          </tr>
         ))}
-      </div>
-    </div>
+      </tbody>
+    </table>
   );
 }
-

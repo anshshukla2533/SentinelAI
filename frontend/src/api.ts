@@ -1,4 +1,5 @@
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000';
+// A relative value such as /api means this site. Agent commands need the full address.
+export const API_BASE_URL = new URL(import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000', window.location.origin).href.replace(/\/$/, '');
 
 type RequestOptions = RequestInit & {
   json?: unknown;
@@ -18,19 +19,31 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     body = JSON.stringify(options.json);
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    body,
-    headers,
-    credentials: 'include',
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      body,
+      headers,
+      credentials: 'include',
+    });
+  } catch {
+    throw new Error(`Cannot reach the Sentinel API at ${API_BASE_URL}. Check that the backend is running.`);
+  }
 
   if (!response.ok) {
     let detail = `Request failed with status ${response.status}`;
 
     try {
       const error = await response.json();
-      detail = error.detail || error.message || detail;
+      if (Array.isArray(error.detail)) {
+        // FastAPI validation errors arrive as a list of fields.
+        detail = error.detail
+          .map((item: { msg?: string }) => (item.msg ?? 'Invalid value').replace(/^Value error, /, ''))
+          .join('. ');
+      } else {
+        detail = error.detail || error.message || detail;
+      }
     } catch {
       // Ignore non-JSON error bodies.
     }

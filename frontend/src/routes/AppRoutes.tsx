@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../auth';
 import { DashboardLayout } from '../components/layout';
 import { LandingPage } from '../pages/Landing';
@@ -11,6 +11,7 @@ import { LogsPage } from '../pages/Logs';
 import { AlertsPage } from '../pages/Alerts';
 import { ReportsPage } from '../pages/Reports';
 import { SettingsPage } from '../pages/Settings';
+import { WorkspaceDataProvider } from '../hooks/useWorkspaceData';
 import { WorkspaceFilterProvider } from '../workspaceFilter';
 import { NotFoundPage } from '../pages/NotFound';
 import { DocsPage } from '../pages/Docs';
@@ -31,13 +32,15 @@ export function AppRoutes() {
             path="/signup/*"
             element={<SignupPage />}
           />
-           <Route path="/docs" element={<DocsPage />} />
+          <Route path="/docs" element={<DocsPage />} />
           <Route
             path="/dashboard"
             element={
               <PrivateRoute>
                 <WorkspaceFilterProvider>
-                  <DashboardLayout />
+                  <WorkspaceDataProvider>
+                    <DashboardLayout />
+                  </WorkspaceDataProvider>
                 </WorkspaceFilterProvider>
               </PrivateRoute>
             }
@@ -51,8 +54,7 @@ export function AppRoutes() {
             <Route path="reports" element={<ReportsPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
-          <Route path="/404" element={<NotFoundPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </AuthProvider>
     </BrowserRouter>

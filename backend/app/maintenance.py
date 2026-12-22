@@ -3,6 +3,10 @@
 Run daily or on a schedule:
     cd backend && .venv/Scripts/python.exe -m app.maintenance
     cd backend && .venv/Scripts/python.exe -m app.maintenance --dry-run
+
+Check for offline machines and send pending notifications (only needed on a schedule
+when SENTINEL_BACKGROUND_CHECKS=false):
+    cd backend && .venv/Scripts/python.exe -m app.maintenance --check-offline
 """
 
 import argparse
@@ -12,7 +16,7 @@ from sqlalchemy import delete, select
 
 from .core import config
 from .database import SessionLocal
-from .models import AnalysisReport, Incident, LogEntry, Metric
+from .models import AnalysisReport, Incident, IncidentEvent, LogEntry, Metric, NotificationEvent
 
 BATCH_SIZE = 5000
 
@@ -21,6 +25,7 @@ RETENTION_TABLES = (
     ("logs", LogEntry, "LOGS_RETENTION_DAYS", None),
     ("reports", AnalysisReport, "REPORTS_RETENTION_DAYS", None),
     ("incidents", Incident, "INCIDENTS_RETENTION_DAYS", {"status": "resolved"}),
+    ("notifications", NotificationEvent, "NOTIFICATIONS_RETENTION_DAYS", None),
 )
 
 
@@ -42,6 +47,8 @@ def _delete_old_rows(db, model, cutoff, extra_filters=None, batch_size=BATCH_SIZ
         ]
         if not ids:
             break
+        if model is Incident:
+            db.execute(delete(IncidentEvent).where(IncidentEvent.incident_id.in_(ids)))
         db.execute(delete(model).where(model.id.in_(ids)))
         db.commit()
         deleted += len(ids)
@@ -85,7 +92,20 @@ def main(argv=None):
         action="store_true",
         help="Show how many rows would be deleted, but do not delete them.",
     )
+    parser.add_argument(
+        "--check-offline",
+        action="store_true",
+        help="Open incidents for machines that stopped reporting and send pending notifications.",
+    )
     args = parser.parse_args(argv)
+    if args.check_offline:
+        from .notifications import deliver_pending
+        from .offline import check_offline_machines
+
+        print(f"Offline machines found: {check_offline_machines()}")
+        print(f"Notifications sent: {deliver_pending()}")
+        return 0
+
     results = run_cleanup(dry_run=args.dry_run)
     prefix = "Dry run:" if args.dry_run else "Cleanup complete:"
     print(prefix, ", ".join(f"{name}={count}" for name, count in results.items()))

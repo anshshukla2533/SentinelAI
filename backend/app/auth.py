@@ -1,13 +1,18 @@
 import hashlib
 import secrets
-from datetime import datetime, timezone
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import BackgroundTasks, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.clerk import verify_clerk_token
+from .core.time import as_utc, utcnow
 from .database import SessionLocal
 from .models import Machine, Organization, User
+from .notifications import deliver_pending
+from .offline import mark_recovered
+
+# Must stay well below SENTINEL_OFFLINE_AFTER, or live machines look offline.
+HEARTBEAT_WRITE_SECONDS = 10
 
 
 def get_db():
@@ -133,6 +138,7 @@ def get_agent_user(
 
 
 def get_agent_machine(
+    background_tasks: BackgroundTasks,
     x_machine_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
@@ -150,13 +156,17 @@ def get_agent_machine(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid machine API key")
 
     updated = False
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     if machine.status == "pending":
         machine.status = "active"
         updated = True
 
-    last_seen_at = machine.last_seen_at
-    if last_seen_at is None or (now - last_seen_at.replace(tzinfo=timezone.utc)).total_seconds() >= 60:
+    if mark_recovered(db, machine):
+        background_tasks.add_task(deliver_pending)
+        updated = True
+
+    last_seen_at = as_utc(machine.last_seen_at)
+    if updated or last_seen_at is None or (now - last_seen_at).total_seconds() >= HEARTBEAT_WRITE_SECONDS:
         machine.last_seen_at = now
         updated = True
 

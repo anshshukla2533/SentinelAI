@@ -61,6 +61,18 @@ Automatic incident creation when services become unhealthy.
 - Investigating
 - Resolved
 - Historical incident records
+- Offline incidents when a machine stops reporting, resolved when it returns
+- Timeline with status changes, severity changes, and notes
+- Maintenance windows that silence new incidents during planned work
+
+---
+
+### Notifications
+
+- Email, Slack, Discord, and webhook channels, managed in Settings
+- One message when an incident opens, gets worse, or resolves, not one per check
+- Minimum severity and event choice per channel, a test button, and delivery status
+- Failed deliveries are retried up to five times
 
 ---
 
@@ -72,6 +84,7 @@ Automatic incident creation when services become unhealthy.
   - Service
   - Level
   - Time
+  - Message text
 - View logs near an incident in the alert context view
 
 ---
@@ -83,7 +96,7 @@ Real-time visualization of:
 - Machine metrics
 - Service health
 - Active incidents
-- Historical metrics
+- Metric history for 15 minutes to 7 days, with gaps where telemetry is missing
 - Logs
 - Overall infrastructure health
 
@@ -95,7 +108,13 @@ Real-time visualization of:
 - CPU, memory, and disk trend forecasts
 - Recommendations and prevention steps
 - Report history with risk filter and manual notification tracking
-- Optional background email alerts when SMTP is configured
+- An unchanged result refreshes the latest report instead of storing a new one
+
+---
+
+## Deploy
+
+To run the full product on a server with HTTPS, migrations, daily cleanup, and backups, follow [deploy/README.md](deploy/README.md). The steps below are for local development.
 
 ---
 
@@ -142,10 +161,18 @@ Copy `backend/.env.example` to `backend/.env`. Key values:
 | `SENTINEL_CLERK_JWKS_URL` | Optional custom Clerk JWKS URL |
 | `SENTINEL_CLERK_AUDIENCE` | Optional expected Clerk token audience |
 | `SENTINEL_ALLOWED_ORIGINS` | Comma-separated browser origins; required in production |
-| `SENTINEL_SMTP_HOST`, `SENTINEL_SMTP_PORT`, `SENTINEL_SMTP_USER`, `SENTINEL_SMTP_PASSWORD`, `SENTINEL_SMTP_FROM`, `SENTINEL_SMTP_TLS`, `SENTINEL_SMTP_TIMEOUT` | SMTP report email settings |
+| `SENTINEL_SMTP_HOST`, `SENTINEL_SMTP_PORT`, `SENTINEL_SMTP_USER`, `SENTINEL_SMTP_PASSWORD`, `SENTINEL_SMTP_FROM`, `SENTINEL_SMTP_TLS`, `SENTINEL_SMTP_TIMEOUT` | SMTP settings for email channels and agent report emails |
 | `SENTINEL_METRICS_RETENTION_DAYS`, `SENTINEL_LOGS_RETENTION_DAYS`, `SENTINEL_REPORTS_RETENTION_DAYS`, `SENTINEL_INCIDENTS_RETENTION_DAYS` | Cleanup retention in days |
 | `SENTINEL_CLEANUP_ON_STARTUP` | Run cleanup once at startup (default `false`) |
+| `SENTINEL_MIGRATE_ON_STARTUP` | Migrate the database when the backend starts (default `true`); the deploy stack runs `python -m app.migrations` instead |
+| `SENTINEL_ROOT_PATH` | Public path prefix that a proxy strips, for example `/api` |
 | `SENTINEL_LOG_LEVEL` | Backend log level |
+| `SENTINEL_BACKGROUND_CHECKS`, `SENTINEL_BACKGROUND_INTERVAL` | Run offline detection and notification delivery inside the backend (default `true`, every 15 seconds) |
+| `SENTINEL_OFFLINE_AFTER` | Seconds without telemetry before a machine is offline (default 90) |
+| `SENTINEL_NOTIFICATIONS_ENABLED` | Master switch for incident notifications |
+| `SENTINEL_ALLOW_PRIVATE_WEBHOOKS` | Allow `http://` and private-network webhooks (default: only outside production) |
+| `SENTINEL_REPORT_COOLDOWN_MINUTES` | How long an unchanged risk result updates the same report (default 15) |
+| `SENTINEL_RATE_LIMIT_PER_MINUTE`, `SENTINEL_MAX_BODY_BYTES` | Request limits per credential and per request |
 
 For the frontend, create `frontend/.env.local` with `VITE_CLERK_PUBLISHABLE_KEY` and optionally `VITE_API_BASE_URL` (default `http://127.0.0.1:8000`).
 
@@ -157,14 +184,14 @@ npm install
 npm run dev
 ```
 
-Add `VITE_CLERK_PUBLISHABLE_KEY` to `frontend/.env.local` from your Clerk dashboard. Open `http://127.0.0.1:3000`, sign in with Clerk, then copy the agent install command from **Add System**.
+Add `VITE_CLERK_PUBLISHABLE_KEY` to `frontend/.env.local` from your Clerk dashboard. Open `http://127.0.0.1:3000`, sign in with Clerk, then use **Add machine** to get the agent commands.
 
 ### 4. Run the agent
 
 ```bash
 cd agent
 pip install -r requirements.txt
-# Use the machine code from Add System in the dashboard
+# Use the machine code from Add machine in the dashboard
 # Windows (cmd):
 set SENTINEL_API_BASE_URL=http://127.0.0.1:8000
 set SENTINEL_MACHINE_CODE=your-machine-code
@@ -188,6 +215,7 @@ Old rows are deleted by a standalone cleanup command. Retention defaults are in 
 | `SENTINEL_LOGS_RETENTION_DAYS` | 30 | logs |
 | `SENTINEL_REPORTS_RETENTION_DAYS` | 30 | analysis reports |
 | `SENTINEL_INCIDENTS_RETENTION_DAYS` | 180 | resolved incidents only |
+| `SENTINEL_NOTIFICATIONS_RETENTION_DAYS` | 30 | notification delivery history |
 
 Set a value to `0` to skip cleanup for that table. Test the command with `--dry-run` first:
 
@@ -200,6 +228,8 @@ cd backend
 On Linux/macOS, add a daily cron job. On Windows, add a daily Task Scheduler task. You can also set `SENTINEL_CLEANUP_ON_STARTUP=true`, but keep it false when you run more than one backend worker.
 
 `GET /health` is a liveness check. `GET /ready` also checks the database and returns `503` when the database is not available.
+
+Offline detection and notification delivery run in a background thread of the backend. To run them from a scheduler instead, set `SENTINEL_BACKGROUND_CHECKS=false` and run `python -m app.maintenance --check-offline` every minute.
 
 Report emails run in a background task after the analysis request completes. The backend stores `notification_sent` and `notification_error` when sending finishes. SMTP settings are read from `SENTINEL_SMTP_*` variables, including `SENTINEL_SMTP_TIMEOUT` (default 10 seconds). If `SENTINEL_SMTP_HOST` is not set, the report records `SMTP is not configured` and the request still succeeds.
 
@@ -224,11 +254,11 @@ npm run build
 npm run lint
 ```
 
-GitHub Actions runs these checks in `.github/workflows/ci.yml`, including a PostgreSQL-backed backend test run.
+GitHub Actions runs these checks in `.github/workflows/ci.yml`, including a PostgreSQL-backed backend test run, dependency audits, and a start of the full deploy stack.
 
 ### Dependency audit
 
-Backend `pip check` reports no broken requirements. After `npm audit fix`, `npm audit` still reports 4 findings: 2 high and 2 moderate. They need major upgrades (`vite` 8 for the esbuild development server advisory and `react-router-dom` 7 for router advisories). We kept the current versions for now; review the upgrade before a production release.
+`npm audit` and `pip-audit` both report 0 known vulnerabilities (checked 2026-12-22), and CI repeats both checks. Vite 8 needs Node.js 20.19+ or 22.12+.
 
 ---
 
@@ -299,7 +329,8 @@ SentinelAI/
 ├── frontend/                # React + TypeScript dashboard
 ├── agent/                   # psutil collector that posts metrics, health, logs
 ├── scripts/                 # Agent installer and Windows exe build
-├── docker-compose.yml       # PostgreSQL
+├── deploy/                  # Full self-hosted stack: Compose, HTTPS, backups
+├── docker-compose.yml       # PostgreSQL for local development
 └── README.md
 ```
 

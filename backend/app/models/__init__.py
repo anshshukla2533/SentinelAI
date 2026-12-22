@@ -1,8 +1,21 @@
-from app.models.alert import AnalysisReport, Incident
+from app.models.alert import AnalysisReport, Incident, IncidentEvent, MaintenanceWindow
 from app.models.device import Machine, Service
 from app.models.log import LogEntry
 from app.models.metric import Metric
+from app.models.notification import NotificationChannel, NotificationEvent
 from app.models.user import Organization, User
 
-__all__ = ["AnalysisReport", "Incident", "LogEntry", "Machine", "Metric", "Organization", "Service", "User"]
-
+__all__ = [
+    "AnalysisReport",
+    "Incident",
+    "IncidentEvent",
+    "LogEntry",
+    "Machine",
+    "MaintenanceWindow",
+    "Metric",
+    "NotificationChannel",
+    "NotificationEvent",
+    "Organization",
+    "Service",
+    "User",
+]

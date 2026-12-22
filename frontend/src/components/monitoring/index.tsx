@@ -1,30 +1,99 @@
-import { Sparkline } from '../charts';
+import { useMemo, useState } from 'react';
+import { useApi } from '../../hooks/useApi';
+import { formatPercent, formatRate, parseDate, plural } from '../../format';
+import type { HistoryPoint, HistoryRecord } from '../../types';
+import { LineChart, type ChartPoint } from '../charts';
+import { Notice, Segmented } from '../common';
 
-export function MetricTile({
-  label,
-  value,
-  tone,
-  sparkline,
-}: {
-  label: string;
-  value: string;
-  tone: 'violet' | 'cyan' | 'amber' | 'emerald' | 'red';
-  sparkline?: number[];
-}) {
-  const toneStyles: Record<'violet' | 'cyan' | 'amber' | 'emerald' | 'red', string> = {
-    violet: 'from-violet-500/18 to-fuchsia-500/10 text-violet-100',
-    cyan: 'from-sky-500/18 to-cyan-500/10 text-sky-100',
-    amber: 'from-orange-500/18 to-amber-500/10 text-amber-100',
-    emerald: 'from-emerald-500/18 to-green-500/10 text-emerald-100',
-    red: 'from-red-500/18 to-rose-500/10 text-red-100',
-  };
-
+/** One tick per minute for the last hour. A missing tick is a minute without telemetry. */
+export function ReportingStrip({ slots, name }: { slots?: (number | null)[]; name: string }) {
+  const values = slots ?? Array<number | null>(60).fill(null);
+  const received = values.filter((value) => value !== null).length;
   return (
-    <div className={`metric-tile rounded-[1.5rem] border border-white/10 bg-gradient-to-br ${toneStyles[tone]} p-4`}>
-      <div className="text-xs uppercase tracking-[0.25em] text-white/55">{label}</div>
-      <div className="mt-2 text-3xl font-black">{value}</div>
-      {sparkline ? <Sparkline values={sparkline} /> : null}
+    <div
+      role="img"
+      aria-label={`${name}: telemetry received in ${received} of the last ${plural(values.length, 'minute')}`}
+      title={`Telemetry in ${received} of the last ${values.length} minutes`}
+      className="flex h-7 w-full min-w-[11rem] items-end gap-px"
+    >
+      {values.map((value, index) => (
+        <span
+          key={index}
+          className={`flex-1 rounded-[1px] ${value === null ? 'bg-line' : value >= 90 ? 'bg-crit' : value >= 75 ? 'bg-warn' : 'bg-series-1'}`}
+          style={{ height: value === null ? '3px' : `${Math.max(22, value)}%` }}
+        />
+      ))}
     </div>
   );
 }
 
+export function StripLegend() {
+  const items = [['bg-series-1', 'Normal'], ['bg-warn', '75% or more'], ['bg-crit', '90% or more'], ['bg-line', 'No telemetry']];
+  return (
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-muted">
+      <span>Last 60 minutes, peak CPU or memory:</span>
+      {items.map(([color, label]) => (
+        <span key={label} className="inline-flex items-center gap-1.5"><span className={`h-2.5 w-1.5 rounded-[1px] ${color}`} />{label}</span>
+      ))}
+    </p>
+  );
+}
+
+const RANGES = [
+  { value: '15m', label: '15m' },
+  { value: '1h', label: '1h' },
+  { value: '6h', label: '6h' },
+  { value: '24h', label: '24h' },
+  { value: '7d', label: '7d' },
+] as const;
+
+type Range = (typeof RANGES)[number]['value'];
+
+export function MetricHistory({ machineId, compact }: { machineId?: string; compact?: boolean }) {
+  const [range, setRange] = useState<Range>('1h');
+  const scope = machineId ? `&machine_id=${encodeURIComponent(machineId)}` : '';
+  const { data, error, loading } = useApi<HistoryRecord>(`/metrics/history?range=${range}${scope}`, 30000);
+
+  const charts = useMemo(() => {
+    const pick = (...keys: (keyof HistoryPoint)[]): ChartPoint[] =>
+      (data?.points ?? []).map((point) => ({
+        time: parseDate(point.time).getTime(),
+        values: keys.map((key) => point[key] as number | null),
+      }));
+    return { cpu: pick('cpu_avg', 'cpu_max'), memory: pick('memory_avg', 'memory_max'), disk: pick('disk_avg', 'disk_max'), network: pick('network_in', 'network_out') };
+  }, [data]);
+
+  const frame = data ? {
+    start: parseDate(data.start).getTime(),
+    end: parseDate(data.end).getTime(),
+    bucketMs: data.bucket_seconds * 1000,
+    dimmed: loading,
+  } : null;
+  const usage = ['Average', 'Peak'];
+
+  return (
+    <section aria-label="Metric history">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-semibold">{compact ? 'CPU and memory' : 'History'}</h2>
+        <Segmented label="Time range" options={RANGES} value={range} onChange={setRange} />
+      </div>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {frame ? (
+          <>
+            <LineChart title="CPU" series={usage} points={charts.cpu} format={formatPercent} percent {...frame} />
+            <LineChart title="Memory" series={usage} points={charts.memory} format={formatPercent} percent {...frame} />
+            {compact ? null : (
+              <>
+                <LineChart title="Disk" series={usage} points={charts.disk} format={formatPercent} percent {...frame} />
+                <LineChart title="Network" series={['Received', 'Sent']} points={charts.network} format={formatRate} {...frame} />
+              </>
+            )}
+          </>
+        ) : error ? null : (
+          Array.from({ length: compact ? 2 : 4 }, (_, index) => <div key={index} className="panel h-[17rem] animate-pulse" />)
+        )}
+      </div>
+    </section>
+  );
+}

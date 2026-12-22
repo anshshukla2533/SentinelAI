@@ -37,4 +37,5 @@ class Machine(Base):
     created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     last_seen_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-
+    # Set once when the offline check opens an incident; cleared by the next heartbeat.
+    offline_since = Column(DateTime(timezone=True), nullable=True)

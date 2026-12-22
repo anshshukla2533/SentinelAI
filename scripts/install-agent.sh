@@ -10,7 +10,7 @@ NOTIFICATION_TARGET="${SENTINEL_NOTIFICATION_TARGET:-}"
 CHECK_INTERVAL="${SENTINEL_CHECK_INTERVAL:-10}"
 ANALYSIS_INTERVAL="${SENTINEL_ANALYSIS_INTERVAL:-60}"
 REQUEST_TIMEOUT="${SENTINEL_REQUEST_TIMEOUT:-5}"
-AGENT_TOKEN="${SENTINEL_AGENT_TOKEN:-}"
+AGENT_TOKEN="${SENTINEL_MACHINE_CODE:-${SENTINEL_AGENT_TOKEN:-}}"
 AGENT_BASE_URL="${SENTINEL_AGENT_BASE_URL:-}"
 INSTALL_SERVICE="${SENTINEL_INSTALL_SERVICE:-1}"
 
@@ -66,13 +66,14 @@ if [ -z "$AGENT_BASE_URL" ]; then
     AGENT_BASE_URL="$API_BASE_URL/downloads/agent"
 fi
 
-if [ -z "$AGENT_TOKEN" ] && [ -r /dev/tty ]; then
+# Opening /dev/tty is the only reliable test: it can exist without a terminal attached.
+if [ -z "$AGENT_TOKEN" ] && { : > /dev/tty; } 2>/dev/null; then
     printf '%s' "Paste Sentinel machine code (press Enter to skip): " > /dev/tty
     IFS= read -r AGENT_TOKEN < /dev/tty || true
 fi
 
 if [ -z "$AGENT_TOKEN" ]; then
-    printf '%s\n' "Warning: no API key provided. The agent will install, but telemetry uploads will fail until SENTINEL_AGENT_TOKEN is set." >&2
+    printf '%s\n' "Warning: no API key provided. The agent will install, but telemetry uploads will fail until SENTINEL_MACHINE_CODE is set." >&2
 fi
 
 require_command python3

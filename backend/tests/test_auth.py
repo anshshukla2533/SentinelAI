@@ -1,4 +1,8 @@
+import time
 from datetime import timedelta
+
+import jwt
+import pytest
 
 
 def test_protected_endpoints_reject_missing_and_legacy_tokens(client):
@@ -26,6 +30,22 @@ def test_expired_clerk_token_rejected(client, token_factory):
     token = token_factory("clerk_expired", "expired@test.local", exp_delta=timedelta(minutes=-5))
     response = client.get("/me", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize("problem", ["wrong issuer", "no expiry", "no subject", "unsigned"])
+def test_invalid_clerk_claims_rejected(client, clerk_keys, problem):
+    claims = {"sub": "clerk_bad", "iss": "https://tests.clerk.local", "exp": int(time.time()) + 600}
+    key, algorithm = clerk_keys["private_pem"], "RS256"
+    if problem == "wrong issuer":
+        claims["iss"] = "https://other.clerk.local"
+    elif problem == "no expiry":
+        del claims["exp"]
+    elif problem == "no subject":
+        del claims["sub"]
+    else:
+        key, algorithm = None, "none"
+    token = jwt.encode(claims, key, algorithm=algorithm, headers={"kid": "test-key"})
+    assert client.get("/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
 def test_missing_clerk_config_returns_503(client, token_factory, monkeypatch):

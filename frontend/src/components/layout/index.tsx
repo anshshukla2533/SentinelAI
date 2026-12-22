@@ -1,269 +1,166 @@
-import type { ReactNode } from 'react';
-import { useEffect, useMemo, useState } from 'react';
-import { Activity, BarChart3, Bell, FileText, LayoutDashboard, Monitor, PlusCircle, Settings, Search } from 'lucide-react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Activity, FileText, Gauge, LogOut, Menu, Plus, ScrollText, Search, Server, Settings, Siren, X } from 'lucide-react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth';
-import { apiRequest } from '../../api';
-import { BrandMark } from '../common';
+import { relativeTime } from '../../format';
+import { useApi } from '../../hooks/useApi';
+import { useWorkspaceData } from '../../hooks/useWorkspaceData';
 import { ThemeToggle } from '../../theme';
-import type { IncidentRecord, LogRecord, MachineRecord } from '../../types';
+import type { SearchRecord } from '../../types';
 import { useWorkspaceFilter } from '../../workspaceFilter';
+import { BrandMark, Notice } from '../common';
 
-type SearchResult = {
-  id: string;
-  title: string;
-  detail: string;
-  to: string;
-};
+const NAV = [
+  { to: '/dashboard', label: 'Overview', icon: Gauge, end: true },
+  { to: '/dashboard/devices', label: 'Machines', icon: Server },
+  { to: '/dashboard/monitoring', label: 'Metrics', icon: Activity },
+  { to: '/dashboard/alerts', label: 'Incidents', icon: Siren },
+  { to: '/dashboard/logs', label: 'Logs', icon: ScrollText },
+  { to: '/dashboard/reports', label: 'Risk reports', icon: FileText },
+  { to: '/dashboard/settings', label: 'Settings', icon: Settings },
+];
 
-export function TopBar() {
-  const { user, logout, getToken } = useAuth();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const { selectedMachineId, setSelectedMachineId } = useWorkspaceFilter();
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [machines, setMachines] = useState<MachineRecord[]>([]);
-
-  const title = useMemo(() => {
-    if (location.pathname.endsWith('/devices')) return 'Devices';
-    if (location.pathname.endsWith('/monitoring')) return 'Monitoring';
-    if (location.pathname.endsWith('/logs')) return 'Logs';
-    if (location.pathname.endsWith('/alerts')) return 'Alerts';
-    if (location.pathname.endsWith('/reports')) return 'Reports';
-    if (location.pathname.endsWith('/settings')) return 'Settings';
-    if (location.pathname.endsWith('/add-system')) return 'Add System';
-    return 'Dashboard';
-  }, [location.pathname]);
-
-  useEffect(() => {
-    let active = true;
-    const loadMachines = async () => {
-      try {
-        const token = await getToken();
-        const result = await apiRequest<MachineRecord[]>('/machines', { authToken: token });
-        if (active) setMachines(result);
-      } catch {
-        if (active) setMachines([]);
-      }
-    };
-    void loadMachines();
-    const intervalId = window.setInterval(() => {
-      if (!document.hidden) void loadMachines();
-    }, 30000);
-    const handleVisibilityChange = () => {
-      if (!document.hidden) void loadMachines();
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      active = false;
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [getToken, location.pathname]);
-
-  useEffect(() => {
-    let active = true;
-    const search = async () => {
-      const term = query.trim().toLowerCase();
-      if (term.length < 2) {
-        setResults([]);
-        return;
-      }
-
-      setSearching(true);
-      try {
-        const token = await getToken();
-        const [machines, logs, incidents] = await Promise.all([
-          apiRequest<MachineRecord[]>('/machines', { authToken: token }),
-          apiRequest<LogRecord[]>('/logs?limit=100', { authToken: token }),
-          apiRequest<IncidentRecord[]>('/incidents?limit=100', { authToken: token }),
-        ]);
-        if (!active) return;
-        const matches: SearchResult[] = [
-          ...machines.filter((item) => `${item.name} ${item.hostname}`.toLowerCase().includes(term)).map((item) => ({ id: `machine-${item.id}`, title: item.name, detail: `Device · ${item.hostname}`, to: '/dashboard/devices' })),
-          ...logs.filter((item) => `${item.service_name} ${item.hostname ?? ''} ${item.message}`.toLowerCase().includes(term)).map((item) => ({ id: `log-${item.id}`, title: item.message, detail: `Log · ${item.service_name}`, to: '/dashboard/logs' })),
-          ...incidents.filter((item) => `${item.title} ${item.service_name} ${item.severity}`.toLowerCase().includes(term)).map((item) => ({ id: `incident-${item.id}`, title: item.title, detail: `Alert · ${item.severity}`, to: '/dashboard/alerts' })),
-        ];
-        setResults(matches.slice(0, 8));
-      } catch {
-        if (active) setResults([]);
-      } finally {
-        if (active) setSearching(false);
-      }
-    };
-
-    const timeoutId = window.setTimeout(() => void search(), 250);
-    return () => {
-      active = false;
-      window.clearTimeout(timeoutId);
-    };
-  }, [getToken, query]);
-
+function Navigation({ onNavigate }: { onNavigate?: () => void }) {
+  const { activeIncidents } = useWorkspaceData();
   return (
-    <header className="sticky top-0 z-20 border-b border-white/10 bg-[#050816]/85 backdrop-blur-xl">
-      <div className="flex items-center gap-4 px-4 py-4 sm:px-6 xl:px-7">
-        <div className="hidden xl:block">
-          <div className="text-3xl font-black tracking-tight">{title}</div>
-        </div>
-        <div className="ml-auto flex flex-1 items-center justify-end gap-3">
-          <div className="hidden md:block">
-            <label htmlFor="machine-filter" className="sr-only">Filter by machine</label>
-            <select
-              id="machine-filter"
-              value={selectedMachineId}
-              onChange={(event) => setSelectedMachineId(event.target.value)}
-              className="h-11 max-w-[13rem] rounded-2xl border border-white/10 bg-white/5 px-3 text-sm text-white outline-none focus:border-violet-300/40"
-            >
-              <option value="">All machines</option>
-              {machines.map((machine) => (
-                <option key={machine.id} value={machine.id}>
-                  {machine.name} ({machine.hostname})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="relative hidden w-full max-w-xl lg:block">
-            <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/55">
-            <Search className="h-4 w-4" />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className="w-full bg-transparent text-sm text-white outline-none placeholder:text-white/45"
-                placeholder="Search devices, logs, alerts..."
-                aria-label="Search devices, logs, alerts"
-              />
-            </div>
-            {query.trim().length >= 2 ? (
-              <div className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-white/10 bg-[#0b1224] shadow-2xl shadow-black/40">
-                {searching ? <div className="px-4 py-3 text-sm text-white/55">Searching workspace...</div> : null}
-                {!searching && results.length === 0 ? <div className="px-4 py-3 text-sm text-white/55">No matching devices, logs, or alerts.</div> : null}
-                {!searching ? results.map((result) => (
-                  <Link key={result.id} to={result.to} onClick={() => setQuery('')} className="block border-b border-white/5 px-4 py-3 transition last:border-0 hover:bg-white/10">
-                    <div className="truncate text-sm font-semibold text-white">{result.title}</div>
-                    <div className="mt-1 text-xs text-white/45">{result.detail}</div>
-                  </Link>
-                )) : null}
-              </div>
-            ) : null}
-          </div>
-          <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/80">
-            <Bell className="h-4 w-4" />
-          </button>
-          <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/80">
-            <Settings className="h-4 w-4" />
-          </button>
-          <ThemeToggle />
-          <button
-            type="button"
-            onClick={async () => {
-              await logout();
-              navigate('/', { replace: true });
-            }}
-            className="inline-flex h-11 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 text-sm font-semibold text-white transition hover:bg-white/10"
-          >
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-fuchsia-500 text-sm font-black">
-              {user?.email?.slice(0, 1).toUpperCase() ?? 'A'}
+    <nav aria-label="Workspace" className="space-y-0.5">
+      {NAV.map(({ to, label, icon: Icon, end }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end={end}
+          onClick={onNavigate}
+          className={({ isActive }) => `flex min-h-[2.5rem] items-center gap-3 rounded-md px-3 text-sm font-semibold transition-colors ${isActive ? 'bg-rail-ink/15 text-rail-ink' : 'text-rail-muted hover:bg-rail-ink/10 hover:text-rail-ink'}`}
+        >
+          <Icon className="h-4 w-4" aria-hidden="true" />
+          {label}
+          {label === 'Incidents' && activeIncidents.length ? (
+            <span className="ml-auto rounded bg-[#ff8080] px-1.5 text-[0.8125rem] font-bold text-[#0b1129]">
+              {activeIncidents.length}<span className="sr-only"> active</span>
             </span>
-            {user?.email ?? 'Admin'}
-          </button>
-        </div>
-      </div>
-
-      <div className="xl:hidden">
-        <div className="flex gap-2 overflow-x-auto px-4 pb-4">
-          <MobileTab to="/dashboard" label="Dashboard" />
-          <MobileTab to="/dashboard/add-system" label="Add System" />
-          <MobileTab to="/dashboard/devices" label="Devices" />
-          <MobileTab to="/dashboard/monitoring" label="Monitoring" />
-          <MobileTab to="/dashboard/logs" label="Logs" />
-          <MobileTab to="/dashboard/alerts" label="Alerts" />
-          <MobileTab to="/dashboard/reports" label="Reports" />
-          <MobileTab to="/dashboard/settings" label="Settings" />
-        </div>
-      </div>
-    </header>
+          ) : null}
+        </NavLink>
+      ))}
+    </nav>
   );
 }
 
-export function MobileTab({ to, label }: { to: string; label: string }) {
-  return (
-    <Link to={to} className="whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white/70">
-      {label}
-    </Link>
-  );
-}
+function WorkspaceSearch() {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [term, setTerm] = useState('');
+  const { data, error, loading } = useApi<SearchRecord>(term.length >= 2 ? `/search?q=${encodeURIComponent(term)}` : null);
 
-export function SidebarLink({ to, icon, label, end }: { to: string; icon: ReactNode; label: string; end?: boolean }) {
-  return (
-    <NavLink
-      to={to}
-      end={end}
-      className={({ isActive }) =>
-        [
-          'mb-2 flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition',
-          isActive ? 'bg-gradient-to-r from-violet-500/30 to-fuchsia-500/20 text-white shadow-lg shadow-violet-950/20' : 'text-white/68 hover:bg-white/5 hover:text-white',
-        ].join(' ')
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => setTerm(query.trim()), 250);
+    return () => window.clearTimeout(timeoutId);
+  }, [query]);
+
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        inputRef.current?.focus();
       }
-    >
-      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/5 text-white/80">{icon}</span>
-      {label}
-    </NavLink>
+    };
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
+
+  const open = query.trim().length >= 2;
+  const waiting = loading || term !== query.trim();
+  const results = data ? [
+    ...data.machines.map((item) => ({ key: `m${item.id}`, title: item.name, detail: `Machine · ${item.hostname}`, to: '/dashboard/devices' })),
+    ...data.incidents.map((item) => ({ key: `i${item.id}`, title: item.title, detail: `Incident · ${item.status}`, to: `/dashboard/alerts?id=${item.id}` })),
+    ...data.logs.map((item) => ({ key: `l${item.id}`, title: item.message, detail: `Log · ${item.service_name}`, to: `/dashboard/logs?q=${encodeURIComponent(term)}` })),
+  ] : [];
+
+  return (
+    <div className="relative w-full min-w-0 sm:w-auto sm:max-w-md sm:flex-1" onKeyDown={(event) => { if (event.key === 'Escape') setQuery(''); }}>
+      <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted" aria-hidden="true" />
+      <input ref={inputRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)} className="input pl-9" placeholder="Search (Ctrl K)" aria-label="Search machines, incidents, and logs" />
+      {open ? (
+        <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-[70vh] overflow-y-auto rounded-md border border-line bg-panel shadow-xl">
+          {waiting || error || !results.length ? (
+            <p role="status" className="px-4 py-3 text-sm text-muted">{waiting ? 'Searching…' : error || `Nothing matches “${term}”.`}</p>
+          ) : results.map((result) => (
+            <Link key={result.key} to={result.to} onClick={() => setQuery('')} className="block border-b border-line px-4 py-2.5 last:border-0 hover:bg-sunken">
+              <span className="block truncate text-sm font-semibold">{result.title}</span>
+              <span className="text-[0.8125rem] text-muted">{result.detail}</span>
+            </Link>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function MachineFilter() {
+  const { selectedMachineId, setSelectedMachineId } = useWorkspaceFilter();
+  const { machines } = useWorkspaceData();
+  return (
+    <select aria-label="Filter by machine" value={selectedMachineId} onChange={(event) => setSelectedMachineId(event.target.value)} className="input min-w-0 flex-1 sm:w-auto sm:max-w-[11rem] sm:flex-none">
+      <option value="">All machines</option>
+      {machines.map((machine) => <option key={machine.id} value={machine.id}>{machine.name}</option>)}
+    </select>
   );
 }
 
 export function DashboardLayout() {
   const { user, logout } = useAuth();
+  const { error, updatedAt } = useWorkspaceData();
   const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const signOut = async () => {
+    await logout();
+    navigate('/', { replace: true });
+  };
+
+  const account = (
+    <div className="border-t border-rail-ink/15 pt-3">
+      <p className="truncate px-3 text-[0.8125rem] text-rail-muted" title={user?.email}>{user?.email}</p>
+      <button type="button" onClick={() => void signOut()} className="mt-1 flex min-h-[2.5rem] w-full items-center gap-3 rounded-md px-3 text-sm font-semibold text-rail-muted hover:bg-rail-ink/10 hover:text-rail-ink">
+        <LogOut className="h-4 w-4" aria-hidden="true" /> Sign out
+      </button>
+    </div>
+  );
 
   return (
-    <div className="min-h-screen bg-[#050816] text-white">
-      <div className="fixed inset-y-0 left-0 hidden w-[18rem] border-r border-white/10 bg-[#081020] xl:flex xl:flex-col">
-        <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
-          <BrandMark />
-          <div>
-            <div className="text-xl font-black">Sentinel AI</div>
-            <div className="text-xs uppercase tracking-[0.3em] text-white/45">Infrastructure Monitoring</div>
-          </div>
-        </div>
+    <div className="min-h-screen lg:pl-60">
+      <a href="#main" className="btn btn-primary fixed left-3 top-3 z-50 -translate-y-20 focus:translate-y-0">Skip to content</a>
 
-        <div className="flex-1 px-3 py-4">
-          <SidebarLink to="/dashboard" icon={<LayoutDashboard className="h-4 w-4" />} label="Dashboard" end />
-          <SidebarLink to="/dashboard/add-system" icon={<PlusCircle className="h-4 w-4" />} label="Add System" />
-          <SidebarLink to="/dashboard/devices" icon={<Monitor className="h-4 w-4" />} label="Devices" />
-          <SidebarLink to="/dashboard/monitoring" icon={<Activity className="h-4 w-4" />} label="Monitoring" />
-          <SidebarLink to="/dashboard/logs" icon={<FileText className="h-4 w-4" />} label="Logs" />
-          <SidebarLink to="/dashboard/alerts" icon={<Bell className="h-4 w-4" />} label="Alerts" />
-          <SidebarLink to="/dashboard/reports" icon={<BarChart3 className="h-4 w-4" />} label="Reports" />
-        </div>
+      <aside className="on-rail fixed inset-y-0 left-0 hidden w-60 flex-col bg-rail p-3 text-rail-ink lg:flex">
+        <Link to="/dashboard" className="mb-5 flex items-center gap-2.5 px-3 pt-2 text-lg font-bold"><BrandMark /> Sentinel AI</Link>
+        <div className="flex-1 overflow-y-auto"><Navigation /></div>
+        {account}
+      </aside>
 
-        <div className="border-t border-white/10 p-4">
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-            <div className="text-sm font-semibold">{user?.email ?? 'Admin'}</div>
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              await logout();
-              navigate('/', { replace: true });
-            }}
-            className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-full border border-white/10 bg-white/5 text-sm font-semibold text-white transition hover:bg-white/10"
-          >
-            Sign out
+      <div className="on-rail bg-rail text-rail-ink lg:hidden">
+        <div className="flex items-center justify-between px-4 py-2">
+          <Link to="/dashboard" className="flex items-center gap-2 font-bold"><BrandMark className="h-6 w-6" /> Sentinel AI</Link>
+          <button type="button" aria-expanded={menuOpen} aria-controls="mobile-menu" onClick={() => setMenuOpen((value) => !value)} className="inline-flex min-h-[2.75rem] items-center gap-2 rounded-md px-3 text-sm font-semibold hover:bg-rail-ink/10">
+            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />} Menu
           </button>
         </div>
+        {menuOpen ? <div id="mobile-menu" className="space-y-3 border-t border-rail-ink/15 p-3"><Navigation onNavigate={() => setMenuOpen(false)} />{account}</div> : null}
       </div>
 
-      <div className="xl:pl-[18rem]">
-        <TopBar />
-        <main className="px-4 py-5 sm:px-6 xl:px-7">
-          <div className="mx-auto max-w-[1420px]">
-            <Outlet />
+      <header className="sticky top-0 z-20 border-b border-line bg-ground">
+        <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 sm:px-6">
+          <WorkspaceSearch />
+          <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+            <MachineFilter />
+            <ThemeToggle />
+            <Link to="/dashboard/add-system" className="btn btn-primary" aria-label="Add machine"><Plus className="h-4 w-4" /><span className="hidden md:inline">Add machine</span></Link>
           </div>
-        </main>
-      </div>
+        </div>
+      </header>
+
+      <main id="main" tabIndex={-1} className="mx-auto max-w-[90rem] px-4 py-6 outline-none sm:px-6">
+        {error ? <Notice tone="error">{error}{updatedAt ? ` Showing data from ${relativeTime(new Date(updatedAt).toISOString())}.` : ''}</Notice> : null}
+        <Outlet />
+      </main>
     </div>
   );
 }
-

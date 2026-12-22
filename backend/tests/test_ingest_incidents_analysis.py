@@ -144,10 +144,10 @@ def test_validation_incident_lifecycle_and_analysis(client, user_factory, machin
     )
 
 
-def test_background_email_success_failure_and_unconfigured(
+def test_agent_email_is_sent_once_per_incident_and_records_failures(
     client, user_factory, machine_factory, monkeypatch
 ):
-    from app import main as api
+    from app import notifications
     from app.core import config
 
     user = user_factory()
@@ -181,7 +181,7 @@ def test_background_email_success_failure_and_unconfigured(
         def send_message(self, message):
             sent.append(("sent", message["To"]))
 
-    monkeypatch.setattr(api.smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(notifications.smtplib, "SMTP", FakeSMTP)
     monkeypatch.setattr(config, "SMTP_HOST", "smtp.test")
     monkeypatch.setattr(config, "SMTP_PORT", 2525)
     monkeypatch.setattr(config, "SMTP_USER", None)
@@ -210,52 +210,42 @@ def test_background_email_success_failure_and_unconfigured(
         session.close()
     assert any(item[0] == "sent" and item[1] == "alerts@test.local" for item in sent if isinstance(item, tuple) and len(item) == 2)
 
+    repeated = client.post(
+        "/analysis/run",
+        headers=headers,
+        json={
+            "service_name": "mailer",
+            "hostname": hostname,
+            "notification_target": "alerts@test.local",
+        },
+    )
+    assert repeated.json()["report_id"] == report_id
+    assert repeated.json()["incident_id"] == success.json()["incident_id"]
+    assert len([item for item in sent if item[0] == "sent"]) == 1
+
     class BrokenSMTP(FakeSMTP):
         def send_message(self, message):
             raise RuntimeError("smtp down")
 
-    monkeypatch.setattr(api.smtplib, "SMTP", BrokenSMTP)
-    failed = client.post(
-        "/analysis/run",
-        headers=headers,
-        json={
-            "service_name": "mailer",
-            "hostname": hostname,
-            "notification_target": "alerts@test.local",
-        },
-    )
-    assert failed.status_code == 200
-    session = SessionLocal()
-    try:
-        report = (
-            session.query(AnalysisReport)
-            .filter(AnalysisReport.id == failed.json()["report_id"])
-            .first()
+    def report_after_new_incident(service_name):
+        body = {"service_name": service_name, "hostname": hostname}
+        assert client.post("/metrics", headers=headers, json={**body, "cpu": 99, "memory": 99}).status_code == 200
+        response = client.post(
+            "/analysis/run", headers=headers, json={**body, "notification_target": "alerts@test.local"}
         )
-        assert report.notification_sent == 0
-        assert "smtp down" in (report.notification_error or "")
-    finally:
-        session.close()
+        assert response.status_code == 200
+        session = SessionLocal()
+        try:
+            return session.get(AnalysisReport, response.json()["report_id"])
+        finally:
+            session.close()
+
+    monkeypatch.setattr(notifications.smtplib, "SMTP", BrokenSMTP)
+    failed = report_after_new_incident("mailer-broken")
+    assert failed.notification_sent == 0
+    assert "smtp down" in (failed.notification_error or "")
 
     monkeypatch.setattr(config, "SMTP_HOST", None)
-    unconfigured = client.post(
-        "/analysis/run",
-        headers=headers,
-        json={
-            "service_name": "mailer",
-            "hostname": hostname,
-            "notification_target": "alerts@test.local",
-        },
-    )
-    assert unconfigured.status_code == 200
-    session = SessionLocal()
-    try:
-        report = (
-            session.query(AnalysisReport)
-            .filter(AnalysisReport.id == unconfigured.json()["report_id"])
-            .first()
-        )
-        assert report.notification_sent == 0
-        assert report.notification_error == "SMTP is not configured"
-    finally:
-        session.close()
+    unconfigured = report_after_new_incident("mailer-unconfigured")
+    assert unconfigured.notification_sent == 0
+    assert unconfigured.notification_error == "SMTP is not configured"

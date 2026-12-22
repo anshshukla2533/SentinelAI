@@ -11,6 +11,7 @@ os.environ["SENTINEL_CLERK_JWKS_URL"] = "https://tests.clerk.local/.well-known/j
 os.environ["SENTINEL_CLERK_AUDIENCE"] = ""
 os.environ["SENTINEL_ALLOWED_ORIGINS"] = "http://localhost:3000"
 os.environ["SENTINEL_CLEANUP_ON_STARTUP"] = "false"
+os.environ["SENTINEL_BACKGROUND_CHECKS"] = "false"
 os.environ["SENTINEL_LOG_LEVEL"] = "WARNING"
 for key in (
     "SENTINEL_SMTP_HOST",
@@ -33,11 +34,11 @@ else:
     test_database_url = f"sqlite:///{(Path(temp_dir) / 'test.db').as_posix()}"
     os.environ["DATABASE_URL"] = test_database_url
 
+import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
-from jose import jwk, jwt
 
 
 def _make_rsa_key():
@@ -47,11 +48,7 @@ def _make_rsa_key():
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     ).decode("utf-8")
-    public_pem = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    ).decode("utf-8")
-    public_jwk = jwk.construct(public_pem, "RS256").to_dict()
+    public_jwk = jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key(), as_dict=True)
     public_jwk["kid"] = "test-key"
     public_jwk["alg"] = "RS256"
     public_jwk["use"] = "sig"
