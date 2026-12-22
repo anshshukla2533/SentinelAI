@@ -49,9 +49,9 @@ const RANGES = [
 
 type Range = (typeof RANGES)[number]['value'];
 
-export function MetricHistory({ machineId, compact }: { machineId?: string; compact?: boolean }) {
+export function MetricHistory({ machineId, serviceName, compact }: { machineId?: string; serviceName?: string; compact?: boolean }) {
   const [range, setRange] = useState<Range>('1h');
-  const scope = machineId ? `&machine_id=${encodeURIComponent(machineId)}` : '';
+  const scope = (machineId ? `&machine_id=${encodeURIComponent(machineId)}` : '') + (serviceName ? `&service_name=${encodeURIComponent(serviceName)}` : '');
   const { data, error, loading } = useApi<HistoryRecord>(`/metrics/history?range=${range}${scope}`, 30000);
 
   const charts = useMemo(() => {

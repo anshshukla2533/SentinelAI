@@ -17,7 +17,7 @@ class ServiceHealthCreate(BaseModel):
     hostname: Optional[str] = Field(default=None, max_length=255)
     process_name: Optional[str] = Field(default=None, max_length=255)
     running: bool
-    process_cpu: Optional[float] = Field(default=None, ge=0, le=100)
+    process_cpu: Optional[float] = Field(default=None, ge=0)
     process_memory: Optional[float] = Field(default=None, ge=0, le=100)
 
     @field_validator("service_name")
@@ -29,6 +29,12 @@ class ServiceHealthCreate(BaseModel):
     @classmethod
     def strip_optional_text(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("process_cpu")
+    @classmethod
+    def cap_process_cpu(cls, value: Optional[float]) -> Optional[float]:
+        # 100 is one full core, so a process using several cores reports more.
+        return None if value is None else min(value, 100.0)
 
 
 class DeviceSummary(BaseModel):
@@ -76,3 +82,12 @@ class MachineCreateResponse(BaseModel):
     machine: MachineRead
     machine_api_key: str
 
+
+class ServiceLimitsUpdate(BaseModel):
+    """A missing or null value returns that limit to its default."""
+
+    cpu_limit: Optional[int] = Field(default=None, ge=10, le=100)
+    memory_limit: Optional[int] = Field(default=None, ge=10, le=100)
+    disk_limit: Optional[int] = Field(default=None, ge=10, le=100)
+    ignored_errors: Optional[int] = Field(default=None, ge=0, le=1000)
+    forecast_hours: Optional[int] = Field(default=None, ge=0, le=168)

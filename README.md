@@ -49,6 +49,8 @@ Health states:
 - Warning
 - Critical
 
+Each service has its own page with history, incidents, logs, and alert limits (90% by default).
+
 Automatic incident creation when services become unhealthy.
 
 ---

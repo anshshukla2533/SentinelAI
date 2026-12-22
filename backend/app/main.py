@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from .auth import (
     create_machine_api_key,
@@ -52,9 +53,11 @@ from .schemas import (
     LogEntryCreate,
     MetricCreate,
     ServiceHealthCreate,
+    ServiceLimitsUpdate,
     UserRead,
 )
 from .team_routes import router as team_router
+from .thresholds import DEFAULTS, Thresholds, exceeds, thresholds_for
 from .workflow_routes import like_pattern, router as workflow_router
 
 validate_config()
@@ -181,14 +184,11 @@ def serialize_machine(machine: Machine):
     }
 
 
-def calculate_service_status(health: ServiceHealthCreate):
+def calculate_service_status(health: ServiceHealthCreate, limits: Thresholds = DEFAULTS):
     if not health.running:
         return "critical"
 
-    if (
-        (health.process_cpu is not None and health.process_cpu >= 90)
-        or (health.process_memory is not None and health.process_memory >= 90)
-    ):
+    if exceeds(health.process_cpu, limits.cpu_limit) or exceeds(health.process_memory, limits.memory_limit):
         return "warning"
 
     return "healthy"
@@ -235,7 +235,8 @@ def metric_rate_per_hour(metrics, field_name):
 
 def format_duration(hours):
     if hours < 1:
-        return f"{max(1, round(hours * 60))} minutes"
+        minutes = max(1, round(hours * 60))
+        return f"{minutes} minute{'' if minutes == 1 else 's'}"
 
     if hours < 48:
         return f"{round(hours, 1)} hours"
@@ -243,7 +244,12 @@ def format_duration(hours):
     return f"{round(hours / 24, 1)} days"
 
 
-def forecast_threshold_crossing(latest_metric, metrics, field_name, threshold, label):
+def forecast_threshold_crossing(latest_metric, metrics, field_name, limit, label, max_hours):
+    if limit >= 100 or max_hours <= 0:
+        return None
+
+    threshold = min(100, limit + 5)
+    name = "CPU" if label == "cpu" else label.capitalize()
     if latest_metric is None or getattr(latest_metric, field_name) is None:
         return None
 
@@ -259,12 +265,12 @@ def forecast_threshold_crossing(latest_metric, metrics, field_name, threshold, l
         return {
             "signal": label,
             "score": 25,
-            "reason": f"{label} is already above the danger threshold at {current_value}%",
+            "reason": f"{name} is already above the danger threshold at {current_value}%",
             "likely_failure_at": datetime.now(timezone.utc),
             "time_to_failure": "now",
         }
 
-    if hours_until_threshold > 168:
+    if hours_until_threshold > max_hours:
         return None
 
     likely_failure_at = datetime.now(timezone.utc) + timedelta(hours=hours_until_threshold)
@@ -274,7 +280,7 @@ def forecast_threshold_crossing(latest_metric, metrics, field_name, threshold, l
         "signal": label,
         "score": score,
         "reason": (
-            f"{label} is rising {round(rate, 2)} percentage points/hour and may cross "
+            f"{name} is rising {round(rate, 2)} percentage points/hour and may cross "
             f"{threshold}% in {format_duration(hours_until_threshold)}"
         ),
         "likely_failure_at": likely_failure_at,
@@ -289,7 +295,7 @@ def build_prevention_steps(risk_level, predicted_failure):
     if predicted_failure == "disk saturation":
         return "Free disk space; rotate or compress logs; move high-growth data; increase volume size."
 
-    if predicted_failure == "memory exhaustion":
+    if predicted_failure == "memory saturation":
         return "Inspect top memory processes; restart leaking services; raise memory limits or add capacity."
 
     if predicted_failure == "cpu saturation":
@@ -298,7 +304,7 @@ def build_prevention_steps(risk_level, predicted_failure):
     return "Review recent error logs; inspect active incidents; prepare rollback or capacity mitigation."
 
 
-def build_analysis_report(service_name, hostname, metrics, logs, open_incidents):
+def build_analysis_report(service_name, hostname, metrics, logs, open_incidents, limits: Thresholds = DEFAULTS):
     latest_metric = metrics[-1] if metrics else None
     avg_cpu = average([metric.cpu for metric in metrics])
     avg_memory = average([metric.memory for metric in metrics])
@@ -308,35 +314,36 @@ def build_analysis_report(service_name, hostname, metrics, logs, open_incidents)
     score = 0
     reasons = []
     forecasts = [
-        forecast_threshold_crossing(latest_metric, metrics, "disk", 95, "disk"),
-        forecast_threshold_crossing(latest_metric, metrics, "memory", 95, "memory"),
-        forecast_threshold_crossing(latest_metric, metrics, "cpu", 95, "cpu"),
+        forecast_threshold_crossing(latest_metric, metrics, "disk", limits.disk_limit, "disk", limits.forecast_hours),
+        forecast_threshold_crossing(latest_metric, metrics, "memory", limits.memory_limit, "memory", limits.forecast_hours),
+        forecast_threshold_crossing(latest_metric, metrics, "cpu", limits.cpu_limit, "cpu", limits.forecast_hours),
     ]
     forecasts = [forecast for forecast in forecasts if forecast is not None]
 
-    if latest_metric and latest_metric.cpu >= 90:
+    if latest_metric and exceeds(latest_metric.cpu, limits.cpu_limit):
         score += 35
-        reasons.append(f"CPU is high at {latest_metric.cpu}%")
-    elif avg_cpu is not None and avg_cpu >= 75:
+        reasons.append(f"CPU is high at {latest_metric.cpu}% (limit {limits.cpu_limit}%)")
+    elif limits.cpu_limit < 100 and avg_cpu is not None and avg_cpu >= limits.cpu_limit - 15:
         score += 20
         reasons.append(f"Average CPU is elevated at {avg_cpu}%")
 
-    if latest_metric and latest_metric.memory >= 90:
+    if latest_metric and exceeds(latest_metric.memory, limits.memory_limit):
         score += 30
-        reasons.append(f"Memory is high at {latest_metric.memory}%")
-    elif avg_memory is not None and avg_memory >= 80:
+        reasons.append(f"Memory is high at {latest_metric.memory}% (limit {limits.memory_limit}%)")
+    elif limits.memory_limit < 100 and avg_memory is not None and avg_memory >= limits.memory_limit - 10:
         score += 20
         reasons.append(f"Average memory is elevated at {avg_memory}%")
 
-    if latest_metric and latest_metric.disk is not None and latest_metric.disk >= 90:
+    if latest_metric and exceeds(latest_metric.disk, limits.disk_limit):
         score += 25
-        reasons.append(f"Disk usage is high at {latest_metric.disk}%")
-    elif avg_disk is not None and avg_disk >= 85:
+        reasons.append(f"Disk usage is high at {latest_metric.disk}% (limit {limits.disk_limit}%)")
+    elif limits.disk_limit < 100 and avg_disk is not None and avg_disk >= limits.disk_limit - 5:
         score += 15
         reasons.append(f"Average disk usage is elevated at {avg_disk}%")
 
-    if error_logs:
-        score += min(30, len(error_logs) * 10)
+    counted_errors = max(0, len(error_logs) - limits.ignored_errors)
+    if counted_errors:
+        score += min(30, counted_errors * 10)
         reasons.append(f"{len(error_logs)} error or critical logs were seen recently")
 
     if open_incidents:
@@ -362,7 +369,7 @@ def build_analysis_report(service_name, hostname, metrics, logs, open_incidents)
         predicted_failure = f"{strongest_forecast['signal']} saturation"
         likely_failure_at = strongest_forecast["likely_failure_at"]
         time_to_failure = strongest_forecast["time_to_failure"]
-    elif error_logs:
+    elif counted_errors:
         predicted_failure = "service instability"
     elif open_incidents:
         predicted_failure = "incident escalation"
@@ -531,7 +538,15 @@ def serialize_service_summary(
         "last_seen_at": service.last_seen_at,
         "latest_metric": serialize_metric(latest_metric),
         "open_incidents_count": open_incidents_count,
+        "limits": thresholds_for(service)._asdict(),
     }
+
+
+def get_service_or_404(db: Session, service_id: int, user: User) -> Service:
+    service = db.query(Service).filter(Service.id == service_id, tenant_clause(Service, user)).first()
+    if service is None:
+        raise HTTPException(status_code=404, detail="Service not found")
+    return service
 
 
 def analysis_response(report: AnalysisReport, incident: Incident | None, metrics_count: int, logs_count: int):
@@ -959,6 +974,48 @@ def get_services(
         db.close()
 
 
+@app.get("/services/{service_id}")
+def get_service(
+    service_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    service = get_service_or_404(db, service_id, current_user)
+    latest_metric = (
+        db.query(Metric)
+        .filter(Metric.machine_id == service.machine_id, Metric.service_name == service.name)
+        .order_by(Metric.created_at.desc(), Metric.id.desc())
+        .first()
+    )
+    open_count = (
+        db.query(Incident)
+        .filter(Incident.service_id == service.id, Incident.status.in_(["open", "investigating"]))
+        .count()
+    )
+    return {
+        **serialize_service_summary(service, latest_metric, open_count, db.get(Machine, service.machine_id)),
+        "default_limits": DEFAULTS._asdict(),
+    }
+
+
+@app.put("/services/{service_id}/limits")
+def update_service_limits(
+    service_id: int,
+    payload: ServiceLimitsUpdate,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    service = get_service_or_404(db, service_id, current_user)
+    last_seen_at = service.last_seen_at
+    for field, value in payload.model_dump().items():
+        setattr(service, field, value)
+    # The column updates itself on every write, but a settings change is not a sign of life.
+    service.last_seen_at = last_seen_at
+    flag_modified(service, "last_seen_at")
+    db.commit()
+    return thresholds_for(service)._asdict()
+
+
 @app.post("/services/health")
 def report_service_health(
     health: ServiceHealthCreate,
@@ -968,7 +1025,8 @@ def report_service_health(
 ):
     db: Session = SessionLocal()
     try:
-        status_value = calculate_service_status(health)
+        limits = thresholds_for(get_service_by_identity(db, agent_user, health.service_name, agent_machine))
+        status_value = calculate_service_status(health, limits)
         service = upsert_service_for_write(
             db,
             agent_user,
@@ -1002,7 +1060,8 @@ def report_service_health(
                 severity=status_value,
                 title=f"{service.name} is {'using too many resources' if health.running else 'not running'}",
                 message=(
-                    f"Process CPU {health.process_cpu or 0}%, memory {health.process_memory or 0}%."
+                    f"Process CPU {health.process_cpu or 0}% (limit {limits.cpu_limit}%), "
+                    f"memory {health.process_memory or 0}% (limit {limits.memory_limit}%)."
                     if health.running
                     else "The agent could not find it running."
                 ),
@@ -1034,6 +1093,7 @@ def get_incidents(
     status: str | None = None,
     severity: str | None = None,
     machine_id: UUID | None = None,
+    service_id: int | None = None,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ):
@@ -1060,6 +1120,8 @@ def get_incidents(
             query = query.filter(Incident.severity == severity)
         if machine is not None:
             query = query.filter(Incident.machine_id == machine.id)
+        if service_id is not None:
+            query = query.filter(Incident.service_id == service_id)
 
         return (
             query.order_by(Incident.created_at.desc(), Incident.id.desc())
@@ -1367,17 +1429,18 @@ def run_analysis(
             .all()
         )
 
+        service = get_service_by_identity(db, agent_user, request.service_name, agent_machine)
         analysis = build_analysis_report(
             request.service_name,
             request.hostname,
             metrics,
             logs,
             open_incidents,
+            thresholds_for(service),
         )
         report = save_report(db, agent_user.id, agent_machine, analysis, request.notification_target)
 
         incident = None
-        service = get_service_by_identity(db, agent_user, request.service_name, agent_machine)
         if analysis["risk_level"] == "healthy":
             if service is not None:
                 auto_resolve(

@@ -114,6 +114,7 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
               {incident.status === 'open' ? <button type="button" className="btn" disabled={busy} onClick={() => setStatus('investigating')}>Mark investigating</button> : null}
             </>
           )}
+          {incident.service_id ? <Link to={`/dashboard/services/${incident.service_id}`} className="btn">Open service</Link> : null}
           <CopyLinkButton incidentId={incidentId} />
           {members && (members.length > 1 || incident.assignee_user_id) ? (
             <label className="flex min-w-0 max-w-full items-center gap-2 text-sm text-muted">

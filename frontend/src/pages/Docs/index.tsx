@@ -22,6 +22,7 @@ const ENDPOINTS = [
   ['POST', '/analysis/run', 'Run the risk rules for a service', 'Machine code'],
   ['GET', '/machines', 'List machines with connection status', 'Session'],
   ['GET', '/metrics/history', 'Averages and peaks over time', 'Session'],
+  ['PUT', '/services/{id}/limits', 'Change alert limits', 'Session'],
   ['GET', '/logs', 'Search logs by text, level, service, or time', 'Session'],
   ['GET', '/incidents', 'List incidents', 'Session'],
   ['GET', '/incidents/{id}/context', 'Timeline, metrics, and logs around an incident', 'Session'],
@@ -95,10 +96,11 @@ export function DocsPage() {
           <Section id="incidents">
             <p>An incident opens for one of three reasons, and closes when that same reason clears:</p>
             <ul className="list-disc space-y-2 pl-5">
-              <li><strong>Health:</strong> a watched service is not running, or uses 90% or more CPU or memory.</li>
+              <li><strong>Health:</strong> a watched service is not running, or reaches its CPU or memory limit.</li>
               <li><strong>Risk:</strong> the risk score reaches 50 (warning) or 80 (critical).</li>
               <li><strong>Silence:</strong> a machine sends nothing for 90 seconds. Change this with <code>SENTINEL_OFFLINE_AFTER</code> on the backend.</li>
             </ul>
+            <p>CPU, memory, and disk limits start at 90%. To change them for one service, open it from Machines and edit its alert limits. A limit of 100 turns that check off, which suits machines that are meant to run at full load. You can also ignore a number of error logs, or shorten how far ahead a rising trend counts.</p>
             <p>Add notes to record what you found. Before planned work, schedule maintenance in Settings to silence new incidents.</p>
           </Section>
 

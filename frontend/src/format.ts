@@ -49,3 +49,8 @@ export function plural(count: number, noun: string) {
 export function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
+
+/** Summaries look like "api risk is warning (65/100): reason; reason". */
+export function reportReasons(summary: string) {
+  return summary.replace(/^.*?\/100\): /, '').split('; ');
+}

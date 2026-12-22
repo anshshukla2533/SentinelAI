@@ -42,6 +42,16 @@ export type MachineCreateResponse = {
   machine_api_key: string;
 };
 
+export type ServiceLimits = {
+  cpu_limit: number;
+  memory_limit: number;
+  disk_limit: number;
+  ignored_errors: number;
+  forecast_hours: number;
+};
+
+export type ServiceDetail = ServiceSummary & { default_limits: ServiceLimits };
+
 export type ServiceSummary = {
   id: number;
   name: string;
@@ -55,6 +65,7 @@ export type ServiceSummary = {
   machine_connection?: ConnectionStatus | null;
   latest_metric?: MetricRecord | null;
   open_incidents_count: number;
+  limits: ServiceLimits;
 };
 
 export type LogRecord = {

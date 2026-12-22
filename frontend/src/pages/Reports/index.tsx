@@ -2,17 +2,12 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth';
 import { EmptyState, Notice, PageHeader, Skeleton, StatusBadge } from '../../components/common';
-import { errorMessage, fullTime, relativeTime } from '../../format';
+import { errorMessage, fullTime, relativeTime, reportReasons } from '../../format';
 import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
 import { markReportNotificationSent } from '../../services/reports';
 import type { ReportRecord } from '../../types';
 import { useWorkspaceFilter } from '../../workspaceFilter';
-
-/** Summaries look like "api risk is warning (65/100): reason; reason". */
-function reasons(report: ReportRecord) {
-  return report.summary.replace(/^.*?\/100\): /, '').split('; ');
-}
 
 function ReportDetail({ report, onChange }: { report: ReportRecord; onChange: () => void }) {
   const { getToken } = useAuth();
@@ -42,7 +37,7 @@ function ReportDetail({ report, onChange }: { report: ReportRecord; onChange: ()
       <div className="mt-6 max-w-[70ch] space-y-6 text-[0.9375rem] leading-6">
         <section>
           <h3 className="font-semibold">Why this score</h3>
-          <ul className="mt-2 list-disc space-y-1 pl-5">{reasons(report).map((reason) => <li key={reason}>{reason}</li>)}</ul>
+          <ul className="mt-2 list-disc space-y-1 pl-5">{reportReasons(report.summary).map((reason) => <li key={reason}>{reason}</li>)}</ul>
         </section>
         {report.predicted_failure ? (
           <section>

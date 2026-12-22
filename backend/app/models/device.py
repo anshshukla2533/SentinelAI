@@ -20,6 +20,12 @@ class Service(Base):
     hostname = Column(String, nullable=True, index=True)
     process_name = Column(String, nullable=True)
     status = Column(String, nullable=False, default="unknown")
+    # Own alert limits. Null uses the default in thresholds.py.
+    cpu_limit = Column(Integer, nullable=True)
+    memory_limit = Column(Integer, nullable=True)
+    disk_limit = Column(Integer, nullable=True)
+    ignored_errors = Column(Integer, nullable=True)
+    forecast_hours = Column(Integer, nullable=True)
     last_seen_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

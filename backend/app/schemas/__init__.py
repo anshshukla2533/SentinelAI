@@ -6,6 +6,7 @@ from app.schemas.device import (
     MachineCreateResponse,
     MachineRead,
     ServiceHealthCreate,
+    ServiceLimitsUpdate,
 )
 from app.schemas.installer import InstallerConfig
 from app.schemas.log import LogEntryCreate
@@ -23,5 +24,6 @@ __all__ = [
     "MetricCreate",
     "OrganizationUpdate",
     "ServiceHealthCreate",
+    "ServiceLimitsUpdate",
     "UserRead",
 ]
