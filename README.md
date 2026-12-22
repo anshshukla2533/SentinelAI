@@ -16,6 +16,8 @@ SentinelAI is an infrastructure monitoring platform that observes machines and s
 
 It combines metrics, logs, service health, incident tracking, and rule-based risk reports in one private dashboard.
 
+**Continuing development?** [`docs/REMAINING_WORK.md`](docs/REMAINING_WORK.md) lists what is left and where to start.
+
 ---
 
 ## Features
@@ -265,6 +267,7 @@ Backend tests use a temporary SQLite database by default. Set `TEST_DATABASE_URL
 cd backend
 .venv/Scripts/python.exe -m pip install -r requirements-dev.txt
 .venv/Scripts/python.exe -m pytest
+.venv/Scripts/python.exe -m ruff check .
 ```
 
 Frontend checks:
@@ -272,9 +275,12 @@ Frontend checks:
 ```bash
 cd frontend
 npm ci
-npm run build
+npm test
 npm run lint
+npm run build
 ```
+
+Frontend tests run the app in a simulated browser with a fake API (`src/test/app.tsx`), including accessibility checks for each main page. They need Node.js 22.12+.
 
 GitHub Actions runs these checks in `.github/workflows/ci.yml`, including a PostgreSQL-backed backend test run, dependency audits, and a start of the full deploy stack.
 

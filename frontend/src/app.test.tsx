@@ -1,0 +1,151 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeApi, incident, openApp, service } from './test/app';
+import { session } from './test/clerk';
+
+vi.mock('@clerk/clerk-react', async () => (await import('./test/clerk')).clerk);
+
+beforeEach(() => {
+  session.signedIn = true;
+});
+
+describe('sign-in', () => {
+  it('sends visitors to the login page', async () => {
+    session.signedIn = false;
+    fakeApi('member');
+    openApp('/dashboard/team');
+    await screen.findByText('Clerk sign-in form');
+    expect(window.location.pathname).toBe('/login');
+  });
+
+  it('keeps an invitation for after sign-in', async () => {
+    session.signedIn = false;
+    fakeApi('member');
+    openApp('/invite#secret-token');
+    await screen.findByText('Sign in to join the workspace');
+    expect(sessionStorage.getItem('sentinel-invite')).toBe('secret-token');
+  });
+});
+
+describe('roles', () => {
+  it('hides management from members', async () => {
+    fakeApi('member');
+    openApp('/dashboard/devices');
+    await screen.findByRole('link', { name: 'postgres' });
+    expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add machine' })).toBeNull();
+  });
+
+  it('shows management to admins', async () => {
+    fakeApi('admin');
+    openApp('/dashboard/devices');
+    await screen.findByRole('button', { name: 'Revoke' });
+    expect(screen.getByRole('link', { name: 'Add machine' })).toBeTruthy();
+  });
+
+  it('lets only the owner change roles', async () => {
+    fakeApi('admin');
+    const { unmount } = openApp('/dashboard/team');
+    await screen.findByText('sam@example.com');
+    expect(screen.queryByLabelText('Role of sam@example.com')).toBeNull();
+    unmount();
+    fakeApi('owner');
+    openApp('/dashboard/team');
+    await screen.findByLabelText('Role of sam@example.com');
+  });
+});
+
+describe('machines', () => {
+  it('asks before revoking', async () => {
+    const calls = fakeApi('owner', { 'DELETE /machines/m1': { message: 'ok', machine_id: 'm1' } });
+    openApp('/dashboard/devices');
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke access now' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.path === '/machines/m1')).toBe(true));
+  });
+});
+
+describe('alert limits', () => {
+  it('saves only the limits a process supports, in the open workspace', async () => {
+    const calls = fakeApi('admin', { 'PUT /services/7/limits': (body: unknown) => ({ ...service.limits, ...(body as object) }) });
+    openApp('/dashboard/services/7');
+    const cpu = await screen.findByLabelText('CPU limit (%)');
+    expect(screen.queryByLabelText('Disk limit (%)')).toBeNull();
+    await userEvent.clear(cpu);
+    await userEvent.type(cpu, '75');
+    await userEvent.click(screen.getByRole('button', { name: 'Save limits' }));
+    await screen.findByText(/Limits saved/);
+    const saved = calls.find((call) => call.method === 'PUT');
+    expect(saved?.body).toEqual({ cpu_limit: 75, memory_limit: 90 });
+    expect(saved?.headers.get('X-Workspace-Id')).toBe('w1');
+  });
+
+  it('is read-only for members', async () => {
+    fakeApi('member');
+    openApp('/dashboard/services/7');
+    expect((await screen.findByLabelText<HTMLInputElement>('CPU limit (%)')).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save limits' })).toBeNull();
+  });
+});
+
+describe('incidents', () => {
+  it('assigns a person and reports a failed change', async () => {
+    const calls = fakeApi('member', {
+      'PUT /incidents/3/assignee': { id: 3, assignee_user_id: 2 },
+      'PATCH /incidents/3/status': () => Response.json({ detail: 'Incident not found' }, { status: 404 }),
+    });
+    openApp('/dashboard/alerts?id=3');
+    await userEvent.selectOptions(await screen.findByLabelText('Assigned to'), 'sam@example.com');
+    await waitFor(() => expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ user_id: 2 }));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Resolve' }).disabled).toBe(false));
+    await userEvent.click(screen.getByRole('button', { name: 'Resolve' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Incident not found');
+  });
+
+  it('lists only my incidents under Mine', async () => {
+    fakeApi('member', { 'GET /incidents': [incident, { ...incident, id: 4, title: 'Mine to fix', assignee_user_id: 1 }] });
+    openApp('/dashboard/alerts?id=3');
+    await screen.findByRole('link', { name: /Mine to fix/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Mine' }));
+    expect(screen.queryByRole('link', { name: /postgres is not running/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /Mine to fix/ })).toBeTruthy();
+  });
+});
+
+describe('invitations', () => {
+  it('shows a link that no longer works', async () => {
+    fakeApi('member', { 'POST /invitations/preview': () => Response.json({ detail: 'This invitation has expired' }, { status: 404 }) });
+    openApp('/invite#old-token');
+    await screen.findByText('This invitation has expired');
+    expect(screen.queryByRole('button', { name: 'Join workspace' })).toBeNull();
+  });
+});
+
+describe('accessibility', () => {
+  const pages: [string, string][] = [
+    ['/', 'link'],
+    ['/docs', 'heading'],
+    ['/dashboard', 'navigation'],
+    ['/dashboard/devices', 'button'],
+    ['/dashboard/monitoring', 'table'],
+    ['/dashboard/logs', 'textbox'],
+    ['/dashboard/alerts', 'link'],
+    ['/dashboard/reports', 'heading'],
+    ['/dashboard/services/7', 'spinbutton'],
+    ['/dashboard/team', 'textbox'],
+    ['/dashboard/settings', 'textbox'],
+  ];
+
+  it.each(pages)('%s has no detectable problems', async (path, role) => {
+    fakeApi('owner');
+    const { container } = openApp(path);
+    await screen.findAllByRole(role);
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull());
+    // jsdom does not calculate colours, so contrast needs a real browser.
+    const { violations } = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(violations.map((item) => `${item.id}: ${item.nodes[0].html}`)).toEqual([]);
+  });
+});
