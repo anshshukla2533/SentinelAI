@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 
-from app import digest, notifications
+from app import digest, notifications, uptime
 from app.core.time import as_utc, utcnow
 from app.database import Base, SessionLocal
 from app.machine_routes import current_agent_version
@@ -69,6 +69,11 @@ def test_create_and_delete_workspace(client, user_factory, machine_factory, join
     client.post("/analysis/run", json={"service_name": "h"}, headers=agent["headers"])
     client.post("/organizations/current/invitations", json={"email": "late@test.local"}, headers=headers)
     window = {"machine_id": issued["machine"]["id"], "reason": "r", "ends_at": (utcnow() + timedelta(hours=1)).isoformat()}
+    service_id = client.get("/services", headers=headers).json()[0]["id"]
+    client.put(f"/services/{service_id}/uptime", json={"url": "tcp://127.0.0.1:1"}, headers=headers)
+    uptime.run_uptime_checks()
+    page = {"title": "S", "enabled": True, "services": [{"id": service_id, "name": "S"}]}
+    assert client.put("/status-page", json=page, headers=headers).status_code == 200
     assert client.post("/maintenance-windows", json=window, headers=headers).status_code == 201
 
     def rows():

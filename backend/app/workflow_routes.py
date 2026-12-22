@@ -118,6 +118,7 @@ def add_incident_note(
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")
     event = add_event(db, incident, "note", payload.message, actor=user.email)
+    event.public = payload.public
     db.commit()
     return event
 

@@ -22,8 +22,10 @@ from .migrations import upgrade_database
 from .models import User
 from .offline import run_background_checks
 from .schemas import UserRead
+from .service_routes import router as service_router
 from .team_routes import router as team_router
 from .telemetry_routes import router as telemetry_router
+from .uptime import run_uptime_checks
 from .workflow_routes import router as workflow_router
 
 validate_config()
@@ -54,13 +56,18 @@ async def lifespan(_: FastAPI):
             logger.exception("Startup cleanup failed")
 
     stop = threading.Event()
-    worker = None
+    workers = []
     if config.BACKGROUND_CHECKS:
-        worker = threading.Thread(target=run_background_checks, args=(stop,), name="sentinel-checks", daemon=True)
+        # Slow addresses must not delay offline detection and notifications, so they get their own thread.
+        workers = [
+            threading.Thread(target=run_background_checks, args=(stop, *tasks), name=name, daemon=True)
+            for name, tasks in (("sentinel-checks", ()), ("sentinel-uptime", (run_uptime_checks,)))
+        ]
+    for worker in workers:
         worker.start()
     yield
     stop.set()
-    if worker is not None:
+    for worker in workers:
         worker.join(timeout=5)
 
 
@@ -72,6 +79,7 @@ for router in (
     ingest_router,
     incident_router,
     telemetry_router,
+    service_router,
 ):
     app.include_router(router)
 # Registered before CORS so that rejected requests still carry CORS headers.

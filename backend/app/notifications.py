@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from .core import config
 from .core.time import utcnow
 from .database import SessionLocal
-from .models import AnalysisReport, Incident, IncidentEvent, NotificationChannel, NotificationEvent
+from .models import AnalysisReport, Incident, IncidentEvent, NotificationChannel, NotificationEvent, Service
 
 logger = logging.getLogger("sentinel.notifications")
 
@@ -27,6 +27,7 @@ EVENT_TYPES = ("opened", "escalated", "acknowledged", "resolved")
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 MAX_ATTEMPTS = 5
 LEASE_SECONDS = 120
+RUNBOOK_LENGTH = 1000
 SEND_TIMEOUT_SECONDS = 10
 
 
@@ -125,6 +126,8 @@ def format_text(payload: dict) -> str:
         lines.append(f"Service: {payload['service']}")
     if payload.get("severity"):
         lines.append(f"Severity: {payload['severity']}")
+    if payload.get("runbook"):
+        lines += ["", "Runbook:", payload["runbook"]]
     return "\n".join(lines)
 
 
@@ -178,6 +181,9 @@ def enqueue_incident(
         "status": incident.status,
         "occurred_at": event.created_at.isoformat(),
     }
+    service = db.get(Service, incident.service_id) if incident.service_id is not None else None
+    if service is not None and service.runbook and event_type in {"opened", "escalated"}:
+        payload["runbook"] = service.runbook[:RUNBOOK_LENGTH]
     channels = (
         db.query(NotificationChannel)
         .filter(

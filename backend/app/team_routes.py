@@ -38,6 +38,9 @@ from .models import (
     OrganizationInvitation,
     OrganizationMember,
     Service,
+    StatusPage,
+    UptimeCheck,
+    UptimeResult,
     User,
 )
 from .notifications import DeliveryError, send_email
@@ -66,8 +69,11 @@ WORKSPACE_TABLES = (
     Incident,
     LogEntry,
     Metric,
+    UptimeResult,
+    UptimeCheck,
     Service,
     Machine,
+    StatusPage,
     OrganizationInvitation,
     OrganizationMember,
     AuditEvent,

@@ -30,6 +30,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
 
 from app.core import clerk  # noqa: E402
 from app.main import app  # noqa: E402
+from app.uptime import run_uptime_checks  # noqa: E402
 
 key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 public_key = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
@@ -49,6 +50,12 @@ def sign_in(name: str):
         "exp": now + 3600,
     }
     return {"token": jwt.encode(claims, key, algorithm="RS256", headers={"kid": "e2e"})}
+
+
+@app.post("/e2e/uptime")
+def check_addresses():
+    """The background loop is off, so that tests decide when addresses are checked."""
+    return {"checked": run_uptime_checks()}
 
 
 if __name__ == "__main__":

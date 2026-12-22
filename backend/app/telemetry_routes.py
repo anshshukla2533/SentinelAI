@@ -152,6 +152,7 @@ def get_service(
     return {
         **serialize_service_summary(service, latest_metric, open_count, db.get(Machine, service.machine_id)),
         "default_limits": DEFAULTS._asdict(),
+        "runbook": service.runbook,
     }
 
 

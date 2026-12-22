@@ -11,6 +11,9 @@ export type IncidentContext = {
   logs: LogRecord[];
   events: IncidentEventRecord[];
   report: ReportRecord | null;
+  runbook: string | null;
+  steps: string[];
+  on_status_page: boolean;
 };
 
 export async function updateIncidentStatus(incidentId: number, status: string, authToken?: string | null) {
@@ -28,10 +31,18 @@ export async function assignIncident(incidentId: number, userId: number | null, 
   });
 }
 
-export async function addIncidentNote(incidentId: number, message: string, authToken?: string | null) {
+export async function addIncidentNote(incidentId: number, message: string, isPublic: boolean, authToken?: string | null) {
   return apiRequest<IncidentEventRecord>(`/incidents/${incidentId}/notes`, {
     method: 'POST',
-    json: { message },
+    json: { message, public: isPublic },
     authToken,
   });
+}
+
+export async function checkStep(incidentId: number, step: string, done: boolean, authToken?: string | null) {
+  return apiRequest<{ done_steps: string[] }>(`/incidents/${incidentId}/steps`, { method: 'PUT', json: { step, done }, authToken });
+}
+
+export async function exportIncident(incidentId: number, authToken?: string | null) {
+  return apiRequest<{ filename: string; markdown: string }>(`/incidents/${incidentId}/export`, { authToken });
 }

@@ -14,7 +14,7 @@ export const machine: MachineRecord = {
 export const service: ServiceDetail = {
   id: 7, name: 'postgres', process_name: 'postgres', status: 'warning', last_seen_at: now, machine_id: 'm1',
   machine_name: 'Web server', machine_connection: 'online', latest_metric: null, open_incidents_count: 1,
-  limits, default_limits: limits,
+  limits, default_limits: limits, runbook: null,
 };
 export const incident: IncidentRecord = {
   id: 3, machine_id: 'm1', service_id: 7, service_name: 'postgres', title: 'postgres is not running',
@@ -40,9 +40,11 @@ export function fakeApi(role: Role, extra: Record<string, Handler> = {}) {
     'GET /machines/activity': { start: now, bucket_seconds: 60, machines: {} },
     'GET /services': [service],
     'GET /services/7': service,
+    'GET /services/7/uptime': { check: null },
+    'GET /status-page': { title: 'Ops team', slug: null, enabled: false, services: [] },
     'GET /incidents': [incident],
     'GET /incidents/3/context': {
-      incident, events: [], metrics: [], logs: [], report: null, window_start: now, window_end: now,
+      incident, events: [], metrics: [], logs: [], report: null, window_start: now, window_end: now, runbook: null, steps: [], on_status_page: false,
     },
     'GET /reports': [],
     'GET /logs': [],

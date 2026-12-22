@@ -69,6 +69,62 @@ describe('viewers', () => {
   });
 });
 
+describe('responding to an incident', () => {
+  const context = {
+    incident: { id: 3, machine_id: 'm1', service_id: 7, service_name: 'postgres', title: 'postgres is not running', severity: 'critical', status: 'open', source: 'health', created_at: new Date().toISOString(), done_steps: ['Check the disk'] },
+    events: [], metrics: [], logs: [], logs_count: 0, metrics_count: 0, report: null, window_start: new Date().toISOString(), window_end: new Date().toISOString(),
+    runbook: 'Ask javascript:alert(1) or https://wiki.example.com\n- [ ] Check the disk\n- [ ] Restart it', steps: ['Check the disk', 'Restart it'], on_status_page: true,
+  };
+
+  it('shows runbook steps and saves the ones checked off', async () => {
+    const calls = fakeApi('member', { 'GET /incidents/3/context': context, 'PUT /incidents/3/steps': { done_steps: [] } });
+    openApp('/dashboard/alerts?id=3');
+    expect((await screen.findByLabelText<HTMLInputElement>('Check the disk')).checked).toBe(true);
+    await userEvent.click(screen.getByLabelText('Restart it'));
+    await waitFor(() => expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ step: 'Restart it', done: true }));
+    expect(screen.getByRole('link', { name: 'https://wiki.example.com' }).getAttribute('rel')).toBe('noreferrer');
+    expect(screen.queryByRole('link', { name: /javascript/ })).toBeNull();
+  });
+
+  it('unchecks a step again when it could not be saved', async () => {
+    fakeApi('member', { 'GET /incidents/3/context': context });
+    openApp('/dashboard/alerts?id=3');
+    const box = await screen.findByLabelText<HTMLInputElement>('Restart it');
+    await userEvent.click(box);
+    await screen.findByText(/No fake answer/);
+    expect(box.checked).toBe(false);
+  });
+
+  it('keeps notes private unless they are published', async () => {
+    const calls = fakeApi('member', { 'GET /incidents/3/context': context, 'POST /incidents/3/notes': {} });
+    openApp('/dashboard/alerts?id=3');
+    await userEvent.type(await screen.findByLabelText('Add a note'), 'internal');
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    await waitFor(() => expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ message: 'internal', public: false }));
+  });
+});
+
+describe('uptime', () => {
+  it('lets members see the result, but only admins change the address', async () => {
+    const check = { url: 'https://example.com', last_checked_at: new Date().toISOString(), ok: false, latency_ms: null, error: 'Connection refused', tls_expires_at: null, uptime_24h: 99.93, uptime_7d: 100, points: [], failures: [] };
+    fakeApi('member', { 'GET /services/7/uptime': { check } });
+    openApp('/dashboard/services/7');
+    await screen.findByText('Not answering');
+    screen.getByText('99.93%');
+    screen.getByText('Connection refused.');
+    expect(screen.queryByRole('button', { name: 'Change address' })).toBeNull();
+  });
+});
+
+describe('public status page', () => {
+  it('opens without signing in to a workspace', async () => {
+    const calls = fakeApi('member', { 'GET /public/status/acme': { title: 'Acme', updated_at: new Date().toISOString(), services: [{ name: 'Website', status: 'unknown', uptime_7d: null }], incidents: [] } });
+    openApp('/status/acme');
+    await screen.findByRole('heading', { name: 'Some services have no recent data' });
+    expect(calls.some((call) => call.path === '/organizations')).toBe(false);
+  });
+});
+
 describe('workspace', () => {
   it('needs the exact name before it can be deleted', async () => {
     const calls = fakeApi('owner', { 'DELETE /organizations/current': () => Response.json({ detail: 'Try deleting again.' }, { status: 409 }) });

@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { Download } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { EmptyState, Field, Notice, PageHeader, SelectField, Skeleton } from '../../components/common';
+import { SavedViews } from '../../components/common/SavedViews';
 import { LogTable } from '../../components/logs';
-import { plural } from '../../format';
+import { downloadText, plural } from '../../format';
 import { useApi } from '../../hooks/useApi';
 import type { LogRecord } from '../../types';
 import { useWorkspaceFilter } from '../../workspaceFilter';
@@ -21,12 +22,15 @@ function csvCell(value: unknown) {
 
 function downloadCsv(logs: LogRecord[]) {
   const rows = logs.map((log) => [log.created_at, log.level, log.machine_name, log.service_name, log.message].map(csvCell).join(','));
-  const url = URL.createObjectURL(new Blob([['time,level,machine,service,message', ...rows].join('\r\n')], { type: 'text/csv' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'sentinel-logs.csv';
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadText('sentinel-logs.csv', ['time,level,machine,service,message', ...rows].join('\r\n'), 'text/csv');
+}
+
+/** A range is relative, so its start is worked out when the filter is applied. */
+function setRange(params: URLSearchParams, range: string | null) {
+  const hours = RANGES.find(([value]) => value === range)?.[2];
+  if (!hours) return;
+  params.set('range', range!);
+  params.set('since', new Date(Date.now() - hours * 3600000).toISOString());
 }
 
 function LogSearch() {
@@ -53,11 +57,7 @@ function LogSearch() {
     if (text.trim()) next.set('q', text.trim());
     if (service.trim()) next.set('service', service.trim());
     if (nextLevel) next.set('level', nextLevel);
-    const hours = RANGES.find(([value]) => value === nextRange)?.[2];
-    if (hours) {
-      next.set('range', nextRange);
-      next.set('since', new Date(Date.now() - hours * 3600000).toISOString());
-    }
+    setRange(next, nextRange);
     setLimit(PAGE);
     setParams(next);
   };
@@ -80,6 +80,7 @@ function LogSearch() {
         </SelectField>
         <button type="submit" className="btn btn-primary">Search</button>
       </form>
+      <SavedViews prepare={(view) => setRange(view, view.get('range'))} />
       {error ? <Notice tone="error">{error}</Notice> : null}
       <section aria-label="Log entries" className={`panel overflow-x-auto transition-opacity ${loading && data ? 'opacity-60' : ''}`}>
         {!data && loading ? <Skeleton rows={7} /> : logs.length ? <LogTable logs={logs} /> : (
@@ -96,8 +97,8 @@ function LogSearch() {
   );
 }
 
-/** Searches opened from the top bar change the URL, so remount to pick up the new text. */
+/** The top bar and saved views change the URL, so remount to pick up the new text. */
 export function LogsPage() {
   const [params] = useSearchParams();
-  return <LogSearch key={params.get('q') ?? ''} />;
+  return <LogSearch key={`${params.get('q') ?? ''}|${params.get('service') ?? ''}`} />;
 }

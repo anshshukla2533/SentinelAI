@@ -16,6 +16,7 @@ import { WorkspaceProvider } from '../workspace';
 import { WorkspaceDataProvider } from '../hooks/useWorkspaceData';
 import { WorkspaceFilterProvider } from '../workspaceFilter';
 import { InvitePage } from '../pages/Invite';
+import { StatusPage } from '../pages/Status';
 import { TeamPage } from '../pages/Team';
 import { NotFoundPage } from '../pages/NotFound';
 import { DocsPage } from '../pages/Docs';
@@ -38,6 +39,7 @@ export function AppRoutes() {
           />
           <Route path="/invite" element={<InvitePage />} />
           <Route path="/docs" element={<DocsPage />} />
+          <Route path="/status/:slug" element={<StatusPage />} />
           <Route
             path="/dashboard"
             element={

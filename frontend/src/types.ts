@@ -54,7 +54,7 @@ export type ServiceLimits = {
   forecast_hours: number;
 };
 
-export type ServiceDetail = ServiceSummary & { default_limits: ServiceLimits };
+export type ServiceDetail = ServiceSummary & { default_limits: ServiceLimits; runbook: string | null };
 
 export type ServiceSummary = {
   id: number;
@@ -96,8 +96,9 @@ export type IncidentRecord = {
   title: string;
   severity: string;
   status: string;
-  source: 'health' | 'analysis' | 'offline';
+  source: 'health' | 'analysis' | 'offline' | 'uptime' | 'certificate';
   assignee_user_id?: number | null;
+  done_steps?: string[] | null;
   created_at?: string | null;
   resolved_at?: string | null;
 };
@@ -128,9 +129,10 @@ export type ConnectionStatus = 'online' | 'stale' | 'offline' | 'never_connected
 
 export type IncidentEventRecord = {
   id: number;
-  kind: 'opened' | 'severity' | 'status' | 'note' | 'assigned' | 'resolved';
+  kind: 'opened' | 'severity' | 'status' | 'note' | 'assigned' | 'step' | 'resolved';
   message: string;
   actor?: string | null;
+  public?: boolean;
   created_at: string;
 };
 
@@ -217,3 +219,31 @@ export type InvitationRecord = {
 export type CreatedInvitation = InvitationRecord & { token: string; emailed: boolean };
 
 export type AuditRecord = { id: number; actor: string; message: string; created_at: string };
+
+export type UptimeRecord = {
+  url: string;
+  last_checked_at: string | null;
+  ok: boolean | null;
+  latency_ms: number | null;
+  error: string | null;
+  tls_expires_at: string | null;
+  uptime_24h: number | null;
+  uptime_7d: number | null;
+  points: { time: string; latency_ms: number }[];
+  failures: { time: string; error: string | null }[];
+};
+
+export type StatusPageRecord = { title: string; slug: string | null; enabled: boolean; services: { id: number; name: string }[] };
+
+export type PublicStatusRecord = {
+  title: string;
+  updated_at: string;
+  services: { name: string; status: 'operational' | 'degraded' | 'outage' | 'maintenance' | 'unknown'; uptime_7d: number | null }[];
+  incidents: {
+    service: string;
+    status: 'degraded' | 'outage';
+    started_at: string;
+    resolved_at: string | null;
+    updates: { time: string; message: string }[];
+  }[];
+};

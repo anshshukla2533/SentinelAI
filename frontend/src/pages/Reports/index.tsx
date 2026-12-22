@@ -7,6 +7,7 @@ import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
 import { markReportNotificationSent } from '../../services/reports';
 import type { ReportRecord } from '../../types';
+import { SavedViews } from '../../components/common/SavedViews';
 import { useWorkspace } from '../../workspace';
 import { useWorkspaceFilter } from '../../workspaceFilter';
 
@@ -73,8 +74,16 @@ function ReportDetail({ report, onChange }: { report: ReportRecord; onChange: ()
 export function ReportsPage() {
   const { selectedMachineId } = useWorkspaceFilter();
   const { machineName } = useWorkspaceData();
-  const [params] = useSearchParams();
-  const [level, setLevel] = useState('');
+  const [params, setParams] = useSearchParams();
+  const level = params.get('level') ?? '';
+  const filters = new URLSearchParams(params);
+  filters.delete('id');
+  const setLevel = (value: string) => {
+    const next = new URLSearchParams(filters);
+    if (value) next.set('level', value);
+    else next.delete('level');
+    setParams(next, { replace: true });
+  };
   const scope = selectedMachineId ? `&machine_id=${encodeURIComponent(selectedMachineId)}` : '';
   const { data, error, loading, refresh } = useApi<ReportRecord[]>(`/reports?limit=100${scope}`, 30000);
 
@@ -95,6 +104,7 @@ export function ReportsPage() {
           <option value="healthy">Healthy</option>
         </select>
       </PageHeader>
+      <SavedViews />
       {error || linked.error ? <Notice tone="error">{error || linked.error}</Notice> : null}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
         <div className="panel max-h-[22rem] overflow-y-auto xl:max-h-[calc(100vh-12rem)]">
@@ -102,7 +112,7 @@ export function ReportsPage() {
             <ul className="divide-y divide-line">
               {visible.map((report) => (
                 <li key={report.id}>
-                  <Link to={`/dashboard/reports?id=${report.id}`} aria-current={report.id === selected?.id ? 'true' : undefined} className={`flex items-center justify-between gap-4 px-4 py-3 transition-colors ${report.id === selected?.id ? 'bg-accent/10' : 'hover:bg-sunken/60'}`}>
+                  <Link to={`/dashboard/reports?${new URLSearchParams({ ...Object.fromEntries(filters), id: String(report.id) })}`} aria-current={report.id === selected?.id ? 'true' : undefined} className={`flex items-center justify-between gap-4 px-4 py-3 transition-colors ${report.id === selected?.id ? 'bg-accent/10' : 'hover:bg-sunken/60'}`}>
                     <span className="min-w-0"><span className="block truncate font-semibold">{report.service_name}</span><span className="block truncate text-sm text-muted">{machineName(report.machine_id)} · {relativeTime(report.created_at)}</span></span>
                     <span className="text-right"><StatusBadge status={report.risk_level} /><span className="block text-sm text-muted">{report.risk_score}/100</span></span>
                   </Link>

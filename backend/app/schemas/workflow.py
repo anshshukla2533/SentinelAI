@@ -19,6 +19,7 @@ def _required_text(value: str) -> str:
 
 class IncidentNoteCreate(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+    public: bool = False
 
     _strip = field_validator("message")(_required_text)
 

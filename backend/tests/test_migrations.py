@@ -35,7 +35,7 @@ with engine.begin() as connection:
 command.upgrade(config, "head")
 with engine.connect() as connection:
     version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0009_workspace_admin", version
+    assert version == "0010_uptime_runbooks_status", version
     for table in ("services", "metrics", "logs", "incidents", "analysis_reports"):
         count = connection.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar_one()
         assert count == 1, (table, count)

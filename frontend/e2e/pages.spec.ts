@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
 import type { AxeResults } from 'axe-core';
-import { connectMachine, openAs, person } from './helpers';
+import { API, connectMachine, openAs, person } from './helpers';
 
 const AXE = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 // Split up, so that no single test runs for long.
@@ -17,6 +17,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const maya = person('maya');
       const send = await connectMachine(request, maya);
       await send('/metrics', { service_name: 'web-01', cpu: 95, memory: 80, disk: 60 });
+      const { service_id: id } = await send('/services/health', { service_name: 'api', running: true });
+      const { token } = await (await request.get(`${API}/e2e/token/${maya}`)).json();
+      const put = async (path: string, data: object) => {
+        const response = await request.put(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` }, data });
+        expect(response.ok(), await response.text()).toBe(true);
+        return response.json();
+      };
+      await put(`/services/${id}/runbook`, { text: 'See https://wiki.example.com/a-long-address/that-has-to-wrap-somewhere\n- [ ] Restart it' });
+      await put(`/services/${id}/uptime`, { url: `${API}/health` });
+      await request.post(`${API}/e2e/uptime`);
+      const { slug } = await put('/status-page', { title: 'Acme status', enabled: true, services: [{ id, name: 'Website' }] });
       await send('/services/health', { service_name: 'api', running: false });
       await send('/logs', { service_name: 'api', level: 'error', message: 'connection refused' });
       await send('/analysis/run', { service_name: 'web-01' });
@@ -42,6 +53,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await page.goto('/dashboard/devices');
         await page.getByRole('link', { name: 'web-01' }).click();
         await audit('service page');
+        await page.goto(`/dashboard/services/${id}`);
+        await audit('service page with uptime');
+      }
+      if (group === 'public') {
+        await page.goto(`/status/${slug}`);
+        await audit('status page');
       }
       expect(errors).toEqual([]);
     });

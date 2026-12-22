@@ -1,17 +1,21 @@
 import { Link } from 'react-router-dom';
 import { IncidentList } from '../../components/alerts';
 import { EmptyState, PageHeader, Panel, Skeleton, StatusBadge } from '../../components/common';
+import { ServiceTable } from '../../components/device';
 import { MetricHistory, ReportingStrip, StripLegend } from '../../components/monitoring';
 import { plural, relativeTime } from '../../format';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
+import { useWatchlist } from '../../hooks/useWatchlist';
 import { useWorkspace } from '../../workspace';
 import { useWorkspaceFilter } from '../../workspaceFilter';
 
 export function DashboardPage() {
   const { canManage } = useWorkspace();
   const { selectedMachineId } = useWorkspaceFilter();
-  const { machines, activeIncidents, activity, loading, updatedAt } = useWorkspaceData();
+  const { watched } = useWatchlist();
+  const { machines, services, activeIncidents, activity, loading, updatedAt } = useWorkspaceData();
   const fleet = machines.filter((machine) => machine.status !== 'revoked' && (!selectedMachineId || machine.id === selectedMachineId));
+  const pinned = services.filter((service) => watched.includes(service.id));
   const online = fleet.filter((machine) => machine.connection_status === 'online').length;
 
   if (loading && !machines.length) return <div className="panel"><Skeleton rows={7} /></div>;
@@ -46,6 +50,8 @@ export function DashboardPage() {
           <IncidentList incidents={activeIncidents.slice(0, 5)} />
         </Panel>
       ) : null}
+
+      {pinned.length ? <Panel title="Pinned services" flush><ServiceTable services={pinned} /></Panel> : null}
 
       <Panel title="Machines" flush action={<Link to="/dashboard/devices" className="link text-sm">Manage</Link>}>
         <ul className="divide-y divide-line">

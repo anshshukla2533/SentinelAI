@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.sql import func
 
 from app.database.base import Base
@@ -26,6 +26,9 @@ class Service(Base):
     disk_limit = Column(Integer, nullable=True)
     ignored_errors = Column(Integer, nullable=True)
     forecast_hours = Column(Integer, nullable=True)
+    runbook = Column(Text, nullable=True)
+    # Set only for services on the public status page.
+    public_name = Column(String(120), nullable=True)
     last_seen_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

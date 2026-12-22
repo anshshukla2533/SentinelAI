@@ -9,6 +9,7 @@ const SECTIONS = [
   ['agent', 'Run the agent'],
   ['telemetry', 'What is collected'],
   ['incidents', 'Incidents'],
+  ['uptime', 'Uptime and status page'],
   ['notifications', 'Notifications'],
   ['teams', 'Teams'],
   ['api', 'API reference'],
@@ -26,9 +27,12 @@ const ENDPOINTS = [
   ['GET', '/logs', 'Search logs by text, level, service, or time', 'Session'],
   ['GET', '/incidents', 'List incidents', 'Session'],
   ['GET', '/incidents/{id}/context', 'Timeline, metrics, and logs around an incident', 'Session'],
+  ['GET', '/incidents/{id}/export', 'An incident as a Markdown report', 'Session'],
+  ['GET', '/services/{id}/uptime', 'Uptime and response times', 'Session'],
   ['GET', '/reports', 'List risk reports', 'Session'],
   ['PUT', '/incidents/{id}/assignee', 'Assign an incident', 'Session'],
   ['GET', '/organizations', 'List your workspaces', 'Session'],
+  ['GET', '/public/status/{address}', 'A published status page', 'None'],
   ['GET', '/health', 'Is the process alive', 'None'],
   ['GET', '/ready', 'Can it reach the database', 'None'],
 ];
@@ -95,14 +99,22 @@ export function DocsPage() {
           </Section>
 
           <Section id="incidents">
-            <p>An incident opens for one of three reasons, and closes when that same reason clears:</p>
+            <p>An incident opens for one of these reasons, and closes when that same reason clears:</p>
             <ul className="list-disc space-y-2 pl-5">
               <li><strong>Health:</strong> a watched service is not running, or reaches its CPU or memory limit.</li>
               <li><strong>Risk:</strong> the risk score reaches 50 (warning) or 80 (critical).</li>
+              <li><strong>Uptime:</strong> an address you added does not answer twice in a row, or its certificate ends within 14 days.</li>
               <li><strong>Silence:</strong> a machine sends nothing for 90 seconds. Change this with <code>SENTINEL_OFFLINE_AFTER</code> on the backend.</li>
             </ul>
             <p>CPU, memory, and disk limits start at 90%. To change them for one service, open it from Machines and edit its alert limits. A limit of 100 turns that check off, which suits machines that are meant to run at full load. You can also ignore a number of error logs, or shorten how far ahead a rising trend counts.</p>
+            <p>Write a runbook on the service page. It appears in every incident and alert, and lines that start with <code>- [ ]</code> become steps to check off. Afterwards, download the incident as a report with its timeline, metrics, and logs.</p>
             <p>Add notes to record what you found. Before planned work, schedule maintenance in Settings to silence new incidents.</p>
+          </Section>
+
+          <Section id="uptime">
+            <p>On a service page, add an address such as <code>https://example.com/health</code>, or <code>tcp://example.com:5432</code> for a port. The Sentinel server opens it every minute, so you notice outages that the agent on the machine cannot see. An HTTP status of 400 or higher counts as a failure. Redirects count as an answer and are not followed.</p>
+            <p>In production, private addresses are refused unless the backend sets <code>SENTINEL_ALLOW_PRIVATE_CHECKS=true</code>. Checks pause during maintenance and do not lower the uptime.</p>
+            <p>To show the status to customers, choose services under <strong>Public status page</strong> in Settings and give each a public name. Visitors see only those names, their status and uptime, and notes you mark as public.</p>
           </Section>
 
           <Section id="notifications">
@@ -115,8 +127,8 @@ export function DocsPage() {
             <p>Open <strong>Team</strong> to invite someone. They get a personal link that works once, for the invited email address only, and expires after 7 days. If the backend has email set up, the link is sent for you. Otherwise, send it yourself.</p>
             <ul className="list-disc space-y-2 pl-5">
               <li><strong>Viewers</strong> see everything, but change nothing.</li>
-              <li><strong>Members</strong> also work on incidents and add notes.</li>
-              <li><strong>Admins</strong> also manage machines, notification channels, and maintenance, and invite members.</li>
+              <li><strong>Members</strong> also work on incidents, add notes, and write runbooks.</li>
+              <li><strong>Admins</strong> also manage machines, notification channels, maintenance, uptime checks, and the status page, and invite members.</li>
               <li><strong>The owner</strong> also invites admins, changes roles, removes people, and renames, transfers, or deletes the workspace.</li>
             </ul>
             <p>You can belong to several workspaces and switch between them in the menu. Create more in Settings. Machines keep reporting when the person who added them leaves. Admins see recent changes under Activity on the Team page.</p>

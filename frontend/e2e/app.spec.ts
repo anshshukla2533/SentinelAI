@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { agent, connectMachine, openAs, person } from './helpers';
+import { agent, API, connectMachine, openAs, person } from './helpers';
 
 test('connect a machine and see its data', async ({ browser, request }) => {
   const page = await openAs(browser, person('maya'));
@@ -117,4 +117,85 @@ test('turn on a daily summary', async ({ browser }) => {
   await page.getByRole('button', { name: 'Save channel' }).click();
   await page.getByRole('button', { name: 'Send daily summary' }).click();
   await expect(page.getByText(/· daily summary/)).toBeVisible();
+});
+
+test('watch an address, follow the runbook, and publish the outage', async ({ browser, request }) => {
+  const maya = person('maya');
+  const send = await connectMachine(request, maya);
+  const { service_id: id } = await send('/services/health', { service_name: 'nginx', running: true });
+  const page = await openAs(browser, maya);
+  await page.goto(`/dashboard/services/${id}`);
+
+  await page.getByRole('button', { name: 'Add an address' }).click();
+  await page.getByLabel('Address').fill(`${API}/health`);
+  await page.getByRole('button', { name: 'Save address' }).click();
+  await expect(page.getByText('Waiting for the first result')).toBeVisible();
+  await request.post(`${API}/e2e/uptime`);
+  await page.reload();
+  await expect(page.getByText('Answering', { exact: true })).toBeVisible();
+  await expect(page.getByText('100%').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Write a runbook' }).click();
+  await page.getByLabel('Instructions').fill('See https://wiki.example.com/nginx\n- [ ] Check the disk\n- [ ] Restart nginx');
+  await page.getByRole('button', { name: 'Save runbook' }).click();
+  await expect(page.getByRole('link', { name: 'https://wiki.example.com/nginx' })).toBeVisible();
+
+  await page.goto('/dashboard/settings');
+  await page.getByLabel('Page title').fill('Acme status');
+  await page.getByRole('checkbox', { name: /^nginx/ }).check();
+  await page.getByLabel('Public name of nginx').fill('Website');
+  await page.getByRole('button', { name: 'Publish page' }).click();
+  const address = await page.getByRole('link', { name: /\/status\// }).textContent();
+
+  await send('/services/health', { service_name: 'nginx', running: false });
+  await page.goto('/dashboard/alerts');
+  await page.getByLabel('Check the disk').check();
+  await expect(page.getByText('Done: Check the disk')).toBeVisible();
+  await page.getByLabel('Add a note').fill('We are restarting the site.');
+  await page.getByLabel('Show this note on the public status page').check();
+  await page.getByRole('button', { name: 'Publish update' }).click();
+  await expect(page.getByText('Public update by')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^incident-\d+\.md$/);
+
+  const visitor = await openAs(browser, '');
+  await visitor.goto(address!);
+  await expect(visitor.getByRole('heading', { name: 'Everything is down' })).toBeVisible();
+  await expect(visitor.getByText('We are restarting the site.')).toBeVisible();
+  await expect(visitor.getByText('nginx')).toHaveCount(0);
+});
+
+test('save a filter, share it, and pin a service', async ({ browser, request }) => {
+  const maya = person('maya');
+  const send = await connectMachine(request, maya);
+  const { service_id: id } = await send('/services/health', { service_name: 'api', running: false });
+  const page = await openAs(browser, maya);
+  await page.goto('/dashboard/alerts');
+  await page.getByLabel('Severity').selectOption('critical');
+  await expect(page).toHaveURL(/severity=critical/);
+  await page.getByRole('button', { name: 'Save this view' }).click();
+  await page.getByLabel('View name').fill('Urgent');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // Opening an incident keeps the filter.
+  await page.getByRole('link', { name: /api is not running/ }).click();
+  await expect(page).toHaveURL(/severity=critical/);
+  await page.goto('/dashboard/alerts');
+  await expect(page.getByLabel('Severity')).toHaveValue('');
+  await page.getByRole('button', { name: 'Urgent', exact: true }).click();
+  await expect(page.getByLabel('Severity')).toHaveValue('critical');
+
+  await page.goto('/dashboard/logs');
+  await page.getByLabel('Time').selectOption('24h');
+  await page.getByRole('button', { name: 'Save this view' }).click();
+  await page.getByLabel('View name').fill('Today');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.goto('/dashboard/logs');
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(page).toHaveURL(/since=/);
+
+  await page.goto(`/dashboard/services/${id}`);
+  await page.getByRole('button', { name: 'Pin to overview' }).click();
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'Pinned services' })).toBeVisible();
 });

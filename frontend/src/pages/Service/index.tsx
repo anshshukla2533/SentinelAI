@@ -10,7 +10,10 @@ import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
 import { saveServiceLimits } from '../../services/services';
 import type { IncidentRecord, LogRecord, ReportRecord, ServiceDetail, ServiceLimits } from '../../types';
+import { useWatchlist } from '../../hooks/useWatchlist';
 import { useWorkspace } from '../../workspace';
+import { Runbook } from './Runbook';
+import { Uptime } from './Uptime';
 
 type LimitField = { key: keyof ServiceLimits; label: string; hint: string; min: number; max: number };
 
@@ -63,6 +66,7 @@ function LimitsForm({ service, fields, onSaved }: { service: ServiceDetail; fiel
 
 function ServiceView({ serviceId }: { serviceId: string }) {
   const { refresh: refreshWorkspace } = useWorkspaceData();
+  const { watched, toggle } = useWatchlist();
   const { data: service, error, refresh } = useApi<ServiceDetail>(`/services/${encodeURIComponent(serviceId)}`, 15000);
   const scope = service ? `machine_id=${encodeURIComponent(service.machine_id)}&service_name=${encodeURIComponent(service.name)}` : '';
   const incidents = useApi<IncidentRecord[]>(service ? `/incidents?service_id=${service.id}&limit=10` : null, 15000);
@@ -89,6 +93,7 @@ function ServiceView({ serviceId }: { serviceId: string }) {
   return (
     <div className="space-y-6">
       <PageHeader title={service.name}>
+        <button type="button" className="btn" aria-pressed={watched.includes(service.id)} onClick={() => toggle(service.id)}>{watched.includes(service.id) ? 'Unpin from overview' : 'Pin to overview'}</button>
         <Link to={`/dashboard/logs?service=${encodeURIComponent(service.name)}&machine=${encodeURIComponent(service.machine_id)}`} className="btn">All logs</Link>
       </PageHeader>
       <p className="!mt-[-0.75rem] flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
@@ -112,6 +117,11 @@ function ServiceView({ serviceId }: { serviceId: string }) {
             </>
           ) : <p className="text-sm text-muted">{hasMetrics ? 'The agent asks for a risk check every minute while it runs.' : 'Risk checks need metrics, which the agent sends for the whole machine.'}</p>}
         </Panel>
+      </div>
+
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-2">
+        <Uptime serviceId={service.id} onChange={() => { refresh(); refreshWorkspace(); }} />
+        <Runbook serviceId={service.id} text={service.runbook} onSaved={refresh} />
       </div>
 
       <Panel title="Alert limits" description={container ? undefined : 'Reaching a limit raises this service\'s risk or opens an incident.'}>

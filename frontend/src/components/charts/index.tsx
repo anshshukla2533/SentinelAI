@@ -42,7 +42,7 @@ function linePath(points: ChartPoint[], index: number, x: (time: number) => numb
   return path;
 }
 
-export function LineChart({ title, series, points, start, end, bucketMs, format, percent, dimmed }: {
+export function LineChart({ title, series, points, start, end, bucketMs, format, percent, dimmed, plain }: {
   title: string;
   series: string[];
   points: ChartPoint[];
@@ -53,6 +53,8 @@ export function LineChart({ title, series, points, start, end, bucketMs, format,
   /** Fix the scale to 0-100 so charts compare fairly. */
   percent?: boolean;
   dimmed?: boolean;
+  /** Without a frame, for use inside a panel. */
+  plain?: boolean;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
@@ -94,7 +96,7 @@ export function LineChart({ title, series, points, start, end, bucketMs, format,
   };
 
   return (
-    <figure className={`panel min-w-0 p-4 transition-opacity ${dimmed ? 'opacity-60' : ''}`}>
+    <figure className={`${plain ? '' : 'panel p-4'} min-w-0 transition-opacity ${dimmed ? 'opacity-60' : ''}`}>
       <figcaption className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <span className="font-semibold">{title}</span>
         <span className="flex gap-4 text-[0.8125rem] text-muted">

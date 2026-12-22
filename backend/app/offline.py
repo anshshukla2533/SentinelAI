@@ -85,9 +85,9 @@ def mark_recovered(db: Session, machine: Machine, message: str = "Telemetry resu
     return True
 
 
-def run_background_checks(stop: threading.Event) -> None:
+def run_background_checks(stop: threading.Event, *tasks) -> None:
     while not stop.wait(config.BACKGROUND_INTERVAL_SECONDS):
-        for task in (check_offline_machines, queue_daily_digests, deliver_pending):
+        for task in tasks or (check_offline_machines, queue_daily_digests, deliver_pending):
             try:
                 task()
             except Exception:

@@ -1,24 +1,30 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth';
-import { duration, errorMessage, formatPercent, fullTime, parseDate, relativeTime } from '../../format';
+import { downloadText, duration, errorMessage, formatPercent, fullTime, parseDate, relativeTime } from '../../format';
 import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
-import { addIncidentNote, assignIncident, updateIncidentStatus, type IncidentContext } from '../../services/incidents';
+import { addIncidentNote, assignIncident, checkStep, exportIncident, updateIncidentStatus, type IncidentContext } from '../../services/incidents';
 import type { IncidentRecord } from '../../types';
 import { useWorkspace } from '../../workspace';
 import { LineChart } from '../charts';
 import { Notice, Skeleton, StatusBadge } from '../common';
+import { RunbookText } from '../common/RunbookText';
 import { LogTable } from '../logs';
 
-export function IncidentList({ incidents, selectedId }: { incidents: IncidentRecord[]; selectedId?: number }) {
+export function IncidentList({ incidents, selectedId, filters }: {
+  incidents: IncidentRecord[];
+  selectedId?: number;
+  /** Filters to keep in the address when an incident is opened. */
+  filters?: URLSearchParams;
+}) {
   const { machineName, members } = useWorkspaceData();
   return (
     <ul className="divide-y divide-line">
       {incidents.map((incident) => (
         <li key={incident.id}>
           <Link
-            to={`/dashboard/alerts?id=${incident.id}`}
+            to={`/dashboard/alerts?${new URLSearchParams({ ...Object.fromEntries(filters ?? []), id: String(incident.id) })}`}
             aria-current={incident.id === selectedId ? 'true' : undefined}
             className={`block px-4 py-3 transition-colors ${incident.id === selectedId ? 'bg-accent/10' : 'hover:bg-sunken/60'}`}
           >
@@ -61,6 +67,10 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
   const { data: context, error, refresh } = useApi<IncidentContext>(`/incidents/${incidentId}/context`, 15000);
   const { canEdit } = useWorkspace();
   const [note, setNote] = useState('');
+  const [isPublic, setIsPublic] = useState(false);
+  // Shown at once, until the next data from the server replaces it.
+  const [localSteps, setLocalSteps] = useState<{ done: string[]; over: IncidentContext } | null>(null);
+  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -84,12 +94,30 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
 
   const submitNote = async (event: FormEvent) => {
     event.preventDefault();
-    if (await run((token) => addIncidentNote(incidentId, note, token), 'Unable to save the note')) setNote('');
+    if (await run((token) => addIncidentNote(incidentId, note, isPublic, token), 'Unable to save the note')) {
+      setNote('');
+      setIsPublic(false);
+    }
   };
+
+  const download = () => void run(async (token) => {
+    const file = await exportIncident(incidentId, token);
+    downloadText(file.filename, file.markdown, 'text/markdown');
+  }, 'Unable to create the report');
+  const copyReport = () => void run(async (token) => {
+    await navigator.clipboard.writeText((await exportIncident(incidentId, token)).markdown);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  }, 'Copying was blocked. Download the report instead.');
 
   if (!context) return error ? <Notice tone="error">{error}</Notice> : <div className="panel"><Skeleton rows={6} /></div>;
 
-  const { incident, events, logs, metrics, report } = context;
+  const { incident, events, logs, metrics, report, runbook, steps } = context;
+  const done = localSteps?.over === context ? localSteps.done : incident.done_steps ?? [];
+  const setStep = async (step: string, checked: boolean) => {
+    setLocalSteps({ done: checked ? [...done, step] : done.filter((item) => item !== step), over: context });
+    if (!await run((token) => checkStep(incidentId, step, checked, token), 'Unable to save the step')) setLocalSteps(null);
+  };
   const samples = metrics.map((metric) => ({
     time: parseDate(metric.created_at ?? context.window_start).getTime(),
     values: [metric.cpu, metric.memory],
@@ -135,15 +163,40 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
         {actionError || error ? <div className="mt-4"><Notice tone="error">{actionError || error}</Notice></div> : null}
       </div>
 
+      {runbook ? (
+        <section className="panel p-4">
+          <h3 className="font-semibold">Runbook</h3>
+          <div className="mt-2"><RunbookText text={runbook} withoutSteps /></div>
+          {steps.length ? (
+            <ul className="mt-2">
+              {steps.map((step) => (
+                <li key={step}>
+                  <label className="flex min-h-[2.5rem] items-center gap-3 text-sm">
+                    <input type="checkbox" className="h-4 w-4 shrink-0 accent-[rgb(var(--accent))]" disabled={busy || !canEdit} checked={done.includes(step)} onChange={(event) => void setStep(step, event.target.checked)} />
+                    <span className={`min-w-0 break-words ${done.includes(step) ? 'text-muted line-through' : ''}`}>{step}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
       <section className="panel p-4">
-        <h3 className="font-semibold">Timeline</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold">Timeline</h3>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn btn-small" disabled={busy} onClick={download}>Download report</button>
+            <button type="button" className="btn btn-small" disabled={busy} onClick={copyReport}><span aria-live="polite">{copied ? 'Report copied' : 'Copy report'}</span></button>
+          </div>
+        </div>
         <ol className="mt-3 space-y-3">
           {events.map((event) => (
             <li key={event.id} className="grid gap-x-4 sm:grid-cols-[6.5rem_1fr]">
               <time className="text-sm text-muted" title={fullTime(event.created_at)}>{relativeTime(event.created_at)}</time>
               <div className="min-w-0 text-sm">
                 <p className="whitespace-pre-wrap break-words">{event.message}</p>
-                {event.actor ? <p className="text-muted">{event.kind === 'note' ? 'Note by' : 'By'} {event.actor}</p> : null}
+                {event.actor ? <p className="text-muted">{event.public ? 'Public update by' : event.kind === 'note' ? 'Note by' : 'By'} {event.actor}</p> : null}
               </div>
             </li>
           ))}
@@ -152,7 +205,13 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
         {canEdit ? <form onSubmit={(event) => void submitNote(event)} className="mt-4 border-t border-line pt-4">
           <label htmlFor="incident-note" className="mb-1.5 block text-sm font-semibold">Add a note</label>
           <textarea id="incident-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} rows={2} placeholder="What did you find or change?" className="input" />
-          <button type="submit" disabled={busy || !note.trim()} className="btn mt-2">Save note</button>
+          {context.on_status_page ? (
+            <label className="mt-1 flex min-h-[2.5rem] items-center gap-2 text-sm">
+              <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--accent))]" checked={isPublic} onChange={(event) => setIsPublic(event.target.checked)} />
+              Show this note on the public status page
+            </label>
+          ) : null}
+          <button type="submit" disabled={busy || !note.trim()} className="btn mt-2">{isPublic ? 'Publish update' : 'Save note'}</button>
         </form> : null}
       </section>
 

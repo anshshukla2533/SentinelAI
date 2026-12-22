@@ -9,6 +9,7 @@ import { createMaintenanceWindow, endMaintenanceWindow } from '../../services/ma
 import { createChannel, deleteChannel, testChannel, updateChannel, type ChannelInput } from '../../services/notifications';
 import type { ChannelRecord, MaintenanceRecord } from '../../types';
 import { useWorkspace } from '../../workspace';
+import { StatusPageSettings } from './StatusPageSettings';
 import { WorkspaceSettings } from './WorkspaceSettings';
 
 const CHANNEL_TYPES: Record<ChannelInput['type'], { label: string; field: string; placeholder: string }> = {
@@ -180,6 +181,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" description={canManage ? undefined : 'You can view these settings. Workspace admins can change them.'} />
       <NotificationSettings />
       <MaintenanceSettings />
+      <StatusPageSettings />
       <WorkspaceSettings />
       <Panel title="Account">
         <p>Signed in as <strong className="break-all">{user?.email}</strong></p>

@@ -68,6 +68,23 @@ Automatic incident creation when services become unhealthy.
 - Offline incidents when a machine stops reporting, resolved when it returns
 - Timeline with status changes, severity changes, and notes
 - Maintenance windows that silence new incidents during planned work
+- Runbook per service, with steps to check off in each incident. Alerts include it.
+- Export of an incident as a Markdown report, with room for the cause and the follow-up
+
+---
+
+### Uptime and status page
+
+- Optional check per service: the backend opens an `https://`, `http://`, or `tcp://host:port` address every minute
+- Uptime for 24 hours and 7 days, response times, and a warning 14 days before a certificate ends
+- Two failures in a row open an incident; maintenance windows pause the check
+- Public status page with only the services you choose and the updates you publish
+
+---
+
+### Saved views
+
+- Save filters on Incidents, Logs, and Risk reports, and pin services to the overview. Both are kept in the browser.
 
 ---
 
@@ -197,6 +214,7 @@ Copy `backend/.env.example` to `backend/.env`. Key values:
 | `SENTINEL_OFFLINE_AFTER` | Seconds without telemetry before a machine is offline (default 90) |
 | `SENTINEL_NOTIFICATIONS_ENABLED` | Master switch for incident notifications |
 | `SENTINEL_ALLOW_PRIVATE_WEBHOOKS` | Allow `http://` and private-network webhooks (default: only outside production) |
+| `SENTINEL_ALLOW_PRIVATE_CHECKS` | Allow uptime checks of private addresses (default: only outside production). Anyone who can sign in could then probe that network. |
 | `SENTINEL_REPORT_COOLDOWN_MINUTES` | How long an unchanged risk result updates the same report (default 15) |
 | `SENTINEL_RATE_LIMIT_PER_MINUTE`, `SENTINEL_MAX_BODY_BYTES` | Request limits per credential and per request |
 
@@ -243,6 +261,7 @@ Old rows are deleted by a standalone cleanup command. Retention defaults are in 
 | `SENTINEL_INCIDENTS_RETENTION_DAYS` | 180 | resolved incidents only |
 | `SENTINEL_NOTIFICATIONS_RETENTION_DAYS` | 30 | notification delivery history |
 | `SENTINEL_AUDIT_RETENTION_DAYS` | 365 | workspace activity |
+| `SENTINEL_UPTIME_RETENTION_DAYS` | 30 | uptime results (keep at least 7) |
 
 Set a value to `0` to skip cleanup for that table. Test the command with `--dry-run` first:
 
