@@ -1,6 +1,7 @@
 from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Uuid
 from sqlalchemy.sql import func
 
+from app.core.time import utcnow
 from app.database.base import Base
 
 
@@ -21,5 +22,5 @@ class Metric(Base):
     uptime = Column(Float, nullable=True)
     hostname = Column(String, nullable=True)
     operating_system = Column(String, nullable=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_at = Column(DateTime(timezone=True), default=utcnow, server_default=func.now())
 

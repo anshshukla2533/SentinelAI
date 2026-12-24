@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAuth as useClerkAuth, useUser as useClerkUser } from '@clerk/clerk-react';
 import { apiRequest } from './api';
+import { forgetPush } from './services/push';
 
 export type AuthUser = {
-  id: string;
+  id: number;
   email: string;
   clerk_user_id?: string | null;
   default_organization_id?: string | null;
@@ -59,7 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null);
         return;
       }
-      const profile = await apiRequest<AuthUser>('/me', { authToken: token });
+      const profile = await apiRequest<AuthUser>('/me', { authToken: token, anyWorkspace: true });
       setUser(profile);
     } catch (error) {
       console.error('Unable to load user profile', error);
@@ -70,10 +71,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clerkLoaded, clerkSignedIn, getClerkToken]);
 
   useEffect(() => {
+    // Sync the API profile with Clerk's external auth state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadProfile();
   }, [loadProfile, clerkUser?.id]);
 
   const logout = useCallback(async () => {
+    await forgetPush();
     await signOut();
     setUser(null);
   }, [signOut]);

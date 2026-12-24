@@ -1,6 +1,7 @@
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Uuid
 from sqlalchemy.sql import func
 
+from app.core.time import utcnow
 from app.database.base import Base
 
 
@@ -16,5 +17,5 @@ class LogEntry(Base):
     level = Column(String, nullable=False, index=True)
     message = Column(String, nullable=False)
     source = Column(String, nullable=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, server_default=func.now(), index=True)
 

@@ -1,82 +1,72 @@
-import { useCallback, useEffect, useState } from 'react';
-import { apiRequest } from '../api';
-import { useAuth } from '../auth';
-import type { IncidentRecord, LogRecord, MachineRecord, MetricRecord, ReportRecord, ServiceSummary } from '../types';
+import { createContext, createElement, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import type { ActivityRecord, IncidentRecord, MachineRecord, MemberRecord, ServiceSummary } from '../types';
+import { useWorkspaceFilter } from '../workspaceFilter';
+import { useApi } from './useApi';
 
-export type LogFilters = {
-  level?: string;
-  serviceName?: string;
+const POLL_MS = 15000;
+
+type WorkspaceData = {
+  machines: MachineRecord[];
+  services: ServiceSummary[];
+  incidents: IncidentRecord[];
+  activeIncidents: IncidentRecord[];
+  activity: ActivityRecord | null;
+  members: MemberRecord[] | null;
+  refreshMembers: () => void;
+  machineName: (machineId?: string) => string;
+  loading: boolean;
+  error: string;
+  updatedAt: number | null;
+  refresh: () => void;
 };
 
-export function useWorkspaceData(selectedMachineId?: string, logFilters?: LogFilters) {
-  const { getToken, status } = useAuth();
-  const [machines, setMachines] = useState<MachineRecord[]>([]);
-  const [services, setServices] = useState<ServiceSummary[]>([]);
-  const [metrics, setMetrics] = useState<MetricRecord[]>([]);
-  const [logs, setLogs] = useState<LogRecord[]>([]);
-  const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
-  const [reports, setReports] = useState<ReportRecord[]>([]);
-  const [error, setError] = useState('');
-  const [refreshKey, setRefreshKey] = useState(0);
+const WorkspaceDataContext = createContext<WorkspaceData | null>(null);
 
+/** One shared set of polls for every dashboard page. */
+export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
+  const { selectedMachineId } = useWorkspaceFilter();
+  const scope = selectedMachineId ? `&machine_id=${encodeURIComponent(selectedMachineId)}` : '';
+  const machines = useApi<MachineRecord[]>('/machines?limit=500', POLL_MS);
+  const services = useApi<ServiceSummary[]>(`/services?limit=200${scope}`, POLL_MS);
+  const incidents = useApi<IncidentRecord[]>(`/incidents?limit=200${scope}`, POLL_MS);
+  const activity = useApi<ActivityRecord>('/machines/activity', POLL_MS * 2);
+
+  const members = useApi<MemberRecord[]>('/organizations/current/members', POLL_MS * 4);
+
+  const { refresh: refreshMachines } = machines;
+  const { refresh: refreshServices } = services;
+  const { refresh: refreshIncidents } = incidents;
   const refresh = useCallback(() => {
-    setRefreshKey((value) => value + 1);
-  }, []);
+    refreshMachines();
+    refreshServices();
+    refreshIncidents();
+  }, [refreshMachines, refreshServices, refreshIncidents]);
 
-  const logLevel = logFilters?.level;
-  const logServiceName = logFilters?.serviceName;
-
-  useEffect(() => {
-    let active = true;
-
-    const load = async () => {
-      try {
-        const token = await getToken();
-        const machineQuery = selectedMachineId ? `&machine_id=${encodeURIComponent(selectedMachineId)}` : '';
-        const logParams = new URLSearchParams({ limit: '100' });
-        if (selectedMachineId) logParams.set('machine_id', selectedMachineId);
-        if (logLevel) logParams.set('level', logLevel);
-        if (logServiceName) logParams.set('service_name', logServiceName);
-
-        const [
-          machineResult,
-          serviceResult,
-          logResult,
-          incidentResult,
-          reportResult,
-          metricResult,
-        ] = await Promise.all([
-          apiRequest<MachineRecord[]>('/machines', { authToken: token }),
-          apiRequest<ServiceSummary[]>(`/services?${machineQuery.slice(1)}`, { authToken: token }),
-          apiRequest<LogRecord[]>(`/logs?${logParams.toString()}`, { authToken: token }),
-          apiRequest<IncidentRecord[]>(`/incidents?limit=100${machineQuery}`, { authToken: token }),
-          apiRequest<ReportRecord[]>(`/reports?limit=40${machineQuery}`, { authToken: token }),
-          apiRequest<MetricRecord[]>(`/metrics?limit=200${machineQuery}`, { authToken: token }),
-        ]);
-
-        if (!active) return;
-
-        setMachines(machineResult);
-        setServices(serviceResult);
-        setLogs(logResult);
-        setIncidents(incidentResult);
-        setReports(reportResult);
-        setMetrics(metricResult);
-        setError('');
-      } catch (requestError) {
-        if (!active) return;
-        setError(requestError instanceof Error ? requestError.message : 'Failed to load workspace data');
-      }
+  const value = useMemo<WorkspaceData>(() => {
+    const machineList = machines.data ?? [];
+    const incidentList = incidents.data ?? [];
+    const names = new Map(machineList.map((machine) => [machine.id, machine.name]));
+    return {
+      machines: machineList,
+      services: services.data ?? [],
+      incidents: incidentList,
+      activeIncidents: incidentList.filter((incident) => incident.status !== 'resolved'),
+      activity: activity.data,
+      members: members.data,
+      refreshMembers: members.refresh,
+      machineName: (machineId) => names.get(machineId ?? '') ?? 'Unknown machine',
+      loading: machines.loading || services.loading || incidents.loading,
+      error: machines.error || services.error || incidents.error,
+      updatedAt: machines.updatedAt,
+      refresh,
     };
+  }, [machines, services, incidents, activity, members, refresh]);
 
-    void load();
-    const intervalId = window.setInterval(load, 15000);
+  return createElement(WorkspaceDataContext.Provider, { value }, children);
+}
 
-    return () => {
-      active = false;
-      window.clearInterval(intervalId);
-    };
-  }, [getToken, status, selectedMachineId, logLevel, logServiceName, refreshKey]);
-
-  return { machines, services, logs, incidents, reports, metrics, error, refresh };
+export function useWorkspaceData() {
+  const context = useContext(WorkspaceDataContext);
+  if (!context) throw new Error('useWorkspaceData must be used inside WorkspaceDataProvider');
+  return context;
 }

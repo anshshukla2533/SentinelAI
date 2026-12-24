@@ -1,171 +1,128 @@
-import { useMemo, useState } from 'react';
-import { Card, EmptyStateMini, SectionCard, StatusBadge, relativeTime } from '../../components/common';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth';
+import { EmptyState, Notice, PageHeader, Skeleton, StatusBadge } from '../../components/common';
+import { errorMessage, fullTime, relativeTime, reportReasons } from '../../format';
+import { useApi } from '../../hooks/useApi';
 import { useWorkspaceData } from '../../hooks/useWorkspaceData';
-import { useWorkspaceFilter } from '../../workspaceFilter';
 import { markReportNotificationSent } from '../../services/reports';
 import type { ReportRecord } from '../../types';
+import { SavedViews } from '../../components/common/SavedViews';
+import { useWorkspace } from '../../workspace';
+import { useWorkspaceFilter } from '../../workspaceFilter';
 
-const RISK_LEVELS = ['critical', 'warning', 'healthy'];
-
-export function ReportsPage() {
-  const { selectedMachineId } = useWorkspaceFilter();
-  const data = useWorkspaceData(selectedMachineId);
+function ReportDetail({ report, onChange }: { report: ReportRecord; onChange: () => void }) {
   const { getToken } = useAuth();
-
-  const [riskFilter, setRiskFilter] = useState('all');
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const { machineName } = useWorkspaceData();
+  const { canEdit } = useWorkspace();
   const [error, setError] = useState('');
 
-  const filteredReports = useMemo(
-    () =>
-      data.reports.filter((report) => riskFilter === 'all' || report.risk_level === riskFilter),
-    [data.reports, riskFilter],
-  );
-
-  const selectedReport =
-    filteredReports.find((report) => report.id === selectedId) ??
-    filteredReports[0] ??
-    null;
-
-  const handleMarkSent = async (report: ReportRecord) => {
+  const markSent = async () => {
     setError('');
-    setUpdatingId(report.id);
     try {
-      const token = await getToken();
-      await markReportNotificationSent(report.id, token);
-      data.refresh();
+      await markReportNotificationSent(report.id, await getToken());
+      onChange();
     } catch (requestError) {
-      setError(
-        requestError instanceof Error ? requestError.message : 'Unable to mark notification as sent',
-      );
-    } finally {
-      setUpdatingId(null);
+      setError(errorMessage(requestError, 'Unable to update the report'));
     }
   };
 
   return (
-    <div className="space-y-5">
-      <SectionCard title="Reports" subtitle="Rule-based risk analysis and failure forecasts from your machines">
-        {data.error ? <div className="mb-4 rounded-2xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-100">{data.error}</div> : null}
-        {error ? <div className="mb-4 rounded-2xl border border-red-400/20 bg-red-500/10 px-4 py-3 text-sm text-red-100">{error}</div> : null}
-
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <label className="block text-sm text-white/70">
-            Risk level
-            <select
-              value={riskFilter}
-              onChange={(event) => setRiskFilter(event.target.value)}
-              className="mt-2 block rounded-xl border border-white/10 bg-[#0b1224] px-3 py-2 text-sm text-white outline-none focus:border-violet-300/40"
-            >
-              <option value="all">All levels</option>
-              {RISK_LEVELS.map((level) => (
-                <option key={level} value={level}>{level}</option>
-              ))}
-            </select>
-          </label>
-          <span className="text-sm text-white/45">{filteredReports.length} report(s)</span>
+    <article className="panel p-4 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight">{report.service_name}</h2>
+          <p className="mt-1 text-sm text-muted">{machineName(report.machine_id)} · checked {relativeTime(report.last_evaluated_at ?? report.created_at)}</p>
         </div>
+        <div className="text-right"><StatusBadge status={report.risk_level} /><p className="text-sm text-muted">Risk {report.risk_score} of 100</p></div>
+      </div>
 
-        {filteredReports.length === 0 ? (
-          <EmptyStateMini text={data.reports.length ? 'No reports match this risk filter.' : 'No reports yet. Reports appear after the agent requests analysis.'} />
-        ) : (
-          <div className="grid gap-5 xl:grid-cols-[1fr_1.15fr]">
-            <Card title="Report history" subtitle="Select a report to view details">
-              <div className="max-h-[34rem] space-y-3 overflow-y-auto pr-1">
-                {filteredReports.map((report) => (
-                  <button
-                    key={report.id}
-                    type="button"
-                    onClick={() => setSelectedId(report.id)}
-                    className={[
-                      'w-full rounded-2xl border p-4 text-left transition',
-                      selectedReport?.id === report.id
-                        ? 'border-violet-400/50 bg-violet-500/10'
-                        : 'border-white/10 bg-white/5 hover:bg-white/10',
-                    ].join(' ')}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="font-semibold">{report.service_name}</div>
-                        <div className="mt-1 text-xs text-white/50">
-                          {report.hostname ?? 'unknown host'} · {relativeTime(report.created_at)}
-                        </div>
-                      </div>
-                      <StatusBadge status={report.risk_level} />
-                    </div>
-                    <div className="mt-2 text-sm text-white/60">Risk score: {report.risk_score}</div>
-                  </button>
-                ))}
-              </div>
-            </Card>
+      <div className="mt-6 max-w-[70ch] space-y-6 text-[0.9375rem] leading-6">
+        <section>
+          <h3 className="font-semibold">Why this score</h3>
+          <ul className="mt-2 list-disc space-y-1 pl-5">{reportReasons(report.summary).map((reason) => <li key={reason}>{reason}</li>)}</ul>
+        </section>
+        {report.predicted_failure ? (
+          <section>
+            <h3 className="font-semibold">What may fail</h3>
+            <p className="mt-2">
+              <span className="capitalize">{report.predicted_failure}</span>
+              {report.time_to_failure ? `, ${report.time_to_failure === 'now' ? 'now' : `in about ${report.time_to_failure}`}` : ''}
+              {report.likely_failure_at && report.time_to_failure !== 'now' ? ` (${fullTime(report.likely_failure_at)})` : ''}.
+              {report.time_to_failure ? ' This extends the recent trend in a straight line.' : ''}
+            </p>
+          </section>
+        ) : null}
+        <section>
+          <h3 className="font-semibold">What to do</h3>
+          <p className="mt-2">{report.recommendation}</p>
+          {report.prevention_steps ? <ul className="mt-2 list-disc space-y-1 pl-5">{report.prevention_steps.replace(/\.$/, '').split('; ').map((step) => <li key={step}>{step[0].toUpperCase() + step.slice(1)}</li>)}</ul> : null}
+        </section>
+        {report.notification_target ? (
+          <section>
+            <h3 className="font-semibold">Agent email</h3>
+            <p className="mt-2">{report.notification_sent ? 'Sent to' : 'Not sent to'} {report.notification_target}{report.notification_error ? `: ${report.notification_error}` : '.'}</p>
+            {canEdit && report.notification_error && !report.notification_sent ? <button type="button" className="btn btn-small mt-2" onClick={() => void markSent()}>Mark as handled</button> : null}
+            {error ? <div className="mt-3"><Notice tone="error">{error}</Notice></div> : null}
+          </section>
+        ) : null}
+      </div>
+    </article>
+  );
+}
 
-            {selectedReport ? (
-              <Card title="Report details" subtitle={`Report #${selectedReport.id}`}>
-                <div className="space-y-4 text-sm">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge status={selectedReport.risk_level} />
-                    <span className="text-white/60">Score {selectedReport.risk_score}</span>
-                    <span className="text-white/35">·</span>
-                    <span className="text-white/60">{relativeTime(selectedReport.created_at)}</span>
-                  </div>
-                  <div>
-                    <div className="text-xs uppercase tracking-[0.2em] text-white/40">Service</div>
-                    <div className="mt-1 text-white/85">{selectedReport.service_name} ({selectedReport.hostname ?? 'unknown host'})</div>
-                  </div>
-                  <div>
-                    <div className="text-xs uppercase tracking-[0.2em] text-white/40">Summary</div>
-                    <div className="mt-1 whitespace-pre-wrap text-white/75">{selectedReport.summary}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs uppercase tracking-[0.2em] text-white/40">Recommendation</div>
-                    <div className="mt-1 whitespace-pre-wrap text-white/75">{selectedReport.recommendation}</div>
-                  </div>
-                  {selectedReport.predicted_failure ? (
-                    <div>
-                      <div className="text-xs uppercase tracking-[0.2em] text-white/40">Predicted failure</div>
-                      <div className="mt-1 whitespace-pre-wrap text-white/75">{selectedReport.predicted_failure}</div>
-                      <div className="mt-1 text-xs text-white/50">
-                        {selectedReport.time_to_failure ? `Time to failure: ${selectedReport.time_to_failure}` : ''}
-                        {selectedReport.likely_failure_at ? ` · Likely at ${new Date(selectedReport.likely_failure_at).toLocaleString()}` : ''}
-                      </div>
-                    </div>
-                  ) : null}
-                  {selectedReport.prevention_steps ? (
-                    <div>
-                      <div className="text-xs uppercase tracking-[0.2em] text-white/40">Prevention steps</div>
-                      <div className="mt-1 whitespace-pre-wrap text-white/75">{selectedReport.prevention_steps}</div>
-                    </div>
-                  ) : null}
-                  <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                    <div className="text-xs uppercase tracking-[0.2em] text-white/40">Notification</div>
-                    <div className="mt-1 text-white/70">
-                      Target: {selectedReport.notification_target ?? 'not set'}
-                    </div>
-                    <div className="mt-1 text-white/70">
-                      Sent: {selectedReport.notification_sent ? 'yes' : 'no'}
-                    </div>
-                    {selectedReport.notification_error ? (
-                      <div className="mt-1 text-red-200">Error: {selectedReport.notification_error}</div>
-                    ) : null}
-                    {!selectedReport.notification_sent ? (
-                      <button
-                        type="button"
-                        disabled={updatingId === selectedReport.id}
-                        onClick={() => void handleMarkSent(selectedReport)}
-                        className="mt-3 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50"
-                      >
-                        Mark notification sent
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              </Card>
-            ) : null}
-          </div>
-        )}
-      </SectionCard>
-    </div>
+export function ReportsPage() {
+  const { selectedMachineId } = useWorkspaceFilter();
+  const { machineName } = useWorkspaceData();
+  const [params, setParams] = useSearchParams();
+  const level = params.get('level') ?? '';
+  const filters = new URLSearchParams(params);
+  filters.delete('id');
+  const setLevel = (value: string) => {
+    const next = new URLSearchParams(filters);
+    if (value) next.set('level', value);
+    else next.delete('level');
+    setParams(next, { replace: true });
+  };
+  const scope = selectedMachineId ? `&machine_id=${encodeURIComponent(selectedMachineId)}` : '';
+  const { data, error, loading, refresh } = useApi<ReportRecord[]>(`/reports?limit=100${scope}`, 30000);
+
+  const visible = (data ?? []).filter((report) => !level || report.risk_level === level);
+  const linkedId = Number(params.get('id')) || null;
+  const listed = visible.find((report) => report.id === linkedId);
+  // A linked report can be older than the loaded list.
+  const linked = useApi<ReportRecord>(linkedId && data && !listed ? `/reports/${linkedId}` : null);
+  const selected = listed ?? (linkedId && linked.data?.id === linkedId ? linked.data : null) ?? (linkedId && !linked.error ? null : visible[0]) ?? null;
+
+  return (
+    <>
+      <PageHeader title="Risk reports" description="Scores come from fixed rules over recent metrics, error logs, and incidents, so every point can be explained.">
+        <select aria-label="Risk level" value={level} onChange={(event) => setLevel(event.target.value)} className="input w-auto">
+          <option value="">Any risk level</option>
+          <option value="critical">Critical</option>
+          <option value="warning">Warning</option>
+          <option value="healthy">Healthy</option>
+        </select>
+      </PageHeader>
+      <SavedViews />
+      {error || linked.error ? <Notice tone="error">{error || linked.error}</Notice> : null}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+        <div className="panel max-h-[22rem] overflow-y-auto xl:max-h-[calc(100vh-12rem)]">
+          {!data && loading ? <Skeleton /> : visible.length ? (
+            <ul className="divide-y divide-line">
+              {visible.map((report) => (
+                <li key={report.id}>
+                  <Link to={`/dashboard/reports?${new URLSearchParams({ ...Object.fromEntries(filters), id: String(report.id) })}`} aria-current={report.id === selected?.id ? 'true' : undefined} className={`flex items-center justify-between gap-4 px-4 py-3 transition-colors ${report.id === selected?.id ? 'bg-accent/10' : 'hover:bg-sunken/60'}`}>
+                    <span className="min-w-0"><span className="block truncate font-semibold">{report.service_name}</span><span className="block truncate text-sm text-muted">{machineName(report.machine_id)} · {relativeTime(report.created_at)}</span></span>
+                    <span className="text-right"><StatusBadge status={report.risk_level} /><span className="block text-sm text-muted">{report.risk_score}/100</span></span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <EmptyState title={data?.length ? 'No reports at this risk level' : 'No reports yet'} text={data?.length ? undefined : 'The agent asks for one every minute while it runs.'} />}
+        </div>
+        {selected ? <ReportDetail key={selected.id} report={selected} onChange={refresh} /> : null}
+      </div>
+    </>
   );
 }

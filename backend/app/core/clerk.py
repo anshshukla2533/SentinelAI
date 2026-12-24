@@ -2,8 +2,8 @@ import json
 import urllib.request
 from functools import lru_cache
 
+import jwt
 from fastapi import HTTPException, status
-from jose import jwk, jwt
 
 from app.core.config import CLERK_AUDIENCE, CLERK_ISSUER, CLERK_JWKS_URL
 
@@ -61,15 +61,15 @@ def verify_clerk_token(token: str) -> dict:
         if matching_key is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Clerk session")
 
-        public_key = jwk.construct(matching_key).to_pem().decode("utf-8")
-        options = {"verify_aud": bool(CLERK_AUDIENCE)}
         return jwt.decode(
             token,
-            public_key,
+            jwt.PyJWK(matching_key, algorithm="RS256").key,
             algorithms=["RS256"],
             issuer=CLERK_ISSUER,
             audience=CLERK_AUDIENCE,
-            options=options,
+            options={"verify_aud": bool(CLERK_AUDIENCE), "require": ["exp", "sub"]},
+            # Tolerate small clock differences between Clerk and this server.
+            leeway=10,
         )
     except HTTPException:
         raise

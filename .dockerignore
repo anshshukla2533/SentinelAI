@@ -1,0 +1,20 @@
+# Allow only what the images need, so secrets and local data can never enter a build.
+*
+!backend/requirements.txt
+!backend/alembic.ini
+!backend/alembic
+!backend/app
+!agent/agent.py
+!agent/requirements.txt
+!scripts/install-agent.sh
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/public
+!frontend/src
+!frontend/*.config.*
+!frontend/*.d.ts
+!frontend/tsconfig*.json
+!deploy/Caddyfile
+**/__pycache__
+**/.env*

@@ -1,281 +1,98 @@
-import { ArrowRight, MoonStar, Sparkles, Activity, Shield, Gauge } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-import { BrandMark, HeroChip, LandingFeature, ValueLine } from '../../components/common';
+import { Link } from 'react-router-dom';
+import { BrandMark } from '../../components/common';
 import { ThemeToggle } from '../../theme';
 
-export function LandingPage() {
-  const navigate = useNavigate();
-  const featureDocsAnchor: Record<string, string> = {
-    'Real-time Monitoring': 'telemetry',
-    'Centralized Logs': 'api',
-    'Smart Alerts': 'dashboard',
-    'AI Insights': 'dashboard',
-    'Secure & Compliant': 'getting-started',
-  };
+// Example data for the illustration: a healthy hour, a rise, silence, then recovery.
+const EXAMPLE = Array.from({ length: 60 }, (_, minute) => {
+  if (minute >= 37 && minute < 48) return null;
+  const wave = 34 + 9 * Math.sin(minute / 3) + 5 * Math.sin(minute * 1.7);
+  return minute >= 28 && minute < 37 ? wave + (minute - 27) * 6 : wave;
+});
 
+const WATCHES = [
+  ['A machine goes quiet', 'No telemetry for 90 seconds opens an incident. It closes when the agent returns.'],
+  ['A process or container stops', 'Name the ones you care about. The agent checks them every 10 seconds.'],
+  ['A resource is running out', 'CPU, memory, and disk trends are extended forward to estimate when they reach 95%.'],
+  ['Errors start piling up', 'Error and critical logs raise the risk score of the service that wrote them.'],
+];
+
+function QuietHour() {
   return (
-    <div className="min-h-screen bg-[#050816] text-white">
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -left-24 top-16 h-96 w-96 rounded-full bg-fuchsia-500/15 blur-3xl" />
-        <div className="absolute right-0 top-0 h-[36rem] w-[36rem] rounded-full bg-violet-500/18 blur-3xl" />
-        <div className="absolute inset-x-0 bottom-0 h-[22rem] bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.16),_transparent_55%)]" />
+    <figure>
+      <div className="flex h-40 items-end gap-[2px] sm:h-56 sm:gap-1" role="img" aria-label="Example: one hour of heartbeats from a server, with an eleven minute gap where it stopped reporting">
+        {EXAMPLE.map((value, minute) => (
+          <span key={minute} className={`flex-1 rounded-sm ${value === null ? 'bg-[#ff8080]' : 'bg-rail-ink/85'}`} style={{ height: value === null ? '4px' : `${value}%` }} />
+        ))}
+      </div>
+      <figcaption className="mt-4 grid gap-x-8 gap-y-3 border-t border-rail-ink/20 pt-4 text-sm text-rail-muted sm:grid-cols-3">
+        <span><strong className="block text-rail-ink">09:28</strong> CPU starts climbing on web-01</span>
+        <span><strong className="block text-[#ff9c9c]">09:37</strong> Heartbeats stop. An incident opens and your channel gets one message.</span>
+        <span><strong className="block text-rail-ink">09:48</strong> The agent is back. The incident resolves itself.</span>
+      </figcaption>
+      <p className="mt-3 text-[0.8125rem] text-rail-muted">Example data</p>
+    </figure>
+  );
+}
+
+export function LandingPage() {
+  return (
+    <div>
+      <div className="on-rail bg-rail text-rail-ink">
+        <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4">
+          <Link to="/" className="flex items-center gap-2.5 text-lg font-bold"><BrandMark /> Sentinel AI</Link>
+          <nav aria-label="Main" className="flex items-center gap-1 text-sm font-semibold">
+            <Link to="/docs" className="hidden rounded-md px-3 py-2.5 hover:bg-rail-ink/10 sm:block">Docs</Link>
+            <Link to="/login" className="rounded-md px-3 py-2.5 hover:bg-rail-ink/10">Log in</Link>
+            <ThemeToggle className="inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-rail-ink/10" />
+          </nav>
+        </header>
       </div>
 
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#050816]/80 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-6 px-6 py-4 lg:px-8">
-          <Link to="/" className="flex items-center gap-3">
-            <BrandMark />
-            <div>
-              <div className="text-[1.65rem] font-black leading-none tracking-tight">Sentinel AI</div>
-              <div className="mt-1 text-[0.6rem] uppercase tracking-[0.28em] text-white/55">AI-Powered Threat Detection</div>
-            </div>
-          </Link>
-
-          <nav className="hidden items-center gap-7 text-[0.88rem] font-medium text-white/70 lg:flex">
-            <a href="#product" className="transition hover:text-white">Product</a>
-            <a href="#features" className="transition hover:text-white">Features</a>
-            <a href="#resources" className="transition hover:text-white">Resources</a>
-          </nav>
-
-          <div className="flex items-center gap-3">
-            <ThemeToggle />
-            <Link
-              to="/login"
-              className="inline-flex h-10 items-center rounded-full border border-white/10 bg-white/5 px-4 text-sm font-semibold text-white transition hover:bg-white/10"
-            >
-              Log In
-            </Link>
-            <Link
-              to="/signup"
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 px-4 text-sm font-semibold text-white shadow-lg shadow-violet-500/25 transition hover:translate-y-[-1px]"
-            >
-              Get Started
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+      <main>
+        <div className="on-rail bg-rail text-rail-ink"><section className="mx-auto max-w-6xl px-5 pb-16 pt-12 sm:pt-20">
+          <h1 className="max-w-[17ch] text-[2.6rem] font-bold leading-[1.04] tracking-[-0.03em] sm:text-6xl">Know when a machine goes quiet.</h1>
+          <p className="mt-6 max-w-[56ch] text-lg leading-8 text-rail-muted">Sentinel AI is small, self-hosted monitoring. One Python agent per machine sends metrics, logs, and service health. You get one clear message when something breaks, and one when it recovers.</p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Link to="/signup" className="btn min-h-[3rem] border-rail-ink bg-rail-ink px-5 text-base text-[#14204a] hover:bg-white">Monitor a machine</Link>
+            <Link to="/docs" className="btn min-h-[3rem] border-rail-ink/40 bg-transparent px-5 text-base text-rail-ink hover:bg-rail-ink/10">Read the docs</Link>
           </div>
-        </div>
-      </header>
+          <div className="mt-16"><QuietHour /></div>
+        </section></div>
 
-      <main className="relative z-10">
-        <section id="product" className="mx-auto grid min-h-[calc(100vh-104px)] max-w-[1600px] gap-16 px-8 pt-6 pb-16 lg:grid-cols-[1.02fr_0.98fr] lg:items-center lg:pt-10 lg:pb-24">
-          <div className="space-y-10 xl:pr-8">
-            <div className="inline-flex items-center gap-2 rounded-full border border-violet-400/30 bg-violet-500/15 px-4 py-2 text-sm font-medium text-violet-100 shadow-lg shadow-violet-950/20">
-              <Sparkles className="h-4 w-4" />
-              AI-Powered Infrastructure Monitoring Platform
-            </div>
-
-            <div className="max-w-3xl">
-              <h1 className="text-[2.5rem] font-black leading-[0.96] tracking-[-0.06em] text-white sm:text-[3.1rem] xl:text-[3.8rem]">
-                AI-Powered Threat Detection &amp; System Monitoring
-              </h1>
-              <p className="mt-6 max-w-2xl text-[1.05rem] leading-7 text-white/72">
-                Sentinel AI protects your infrastructure in real time. Monitor all your devices, analyze logs, detect anomalies, and respond faster with AI-driven insights.
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-4 sm:flex-row">
-              <Link
-                to="/signup"
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 px-6 text-sm font-semibold text-white shadow-xl shadow-violet-500/30 transition hover:translate-y-[-1px]"
-              >
-                Get Started
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link
-                to="/login"
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-violet-400/50 bg-[#0d1022]/70 px-6 text-sm font-semibold text-white transition hover:bg-white/5"
-              >
-                Request Demo
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-
-            <div className="grid max-w-2xl gap-4 sm:grid-cols-3">
-              <HeroChip label="No credit card required" />
-              <HeroChip label="14-day free trial" />
-              <HeroChip label="Cancel anytime" />
-            </div>
-          </div>
-
-          <div className="relative">
-            <div className="absolute inset-0 -z-10 rounded-[2.5rem] bg-[radial-gradient(circle_at_top_left,_rgba(168,85,247,0.28),_transparent_42%),radial-gradient(circle_at_bottom_right,_rgba(56,189,248,0.16),_transparent_38%)] blur-2xl" />
-            <div className="overflow-hidden rounded-[2.5rem] border border-white/10 bg-[#0a1024]/92 shadow-[0_0_0_1px_rgba(168,85,247,0.18),0_24px_80px_rgba(0,0,0,0.45)]">
-              <div className="flex items-center justify-between border-b border-white/10 bg-[#0b1120]/80 px-6 py-4">
-                <div className="flex items-center gap-3">
-                  <BrandMark compact />
-                  <div className="text-[1.75rem] font-black tracking-tight">Sentinel AI</div>
-                </div>
-                <div className="flex items-center gap-2 text-xs text-white/70">
-                  <div className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">Last 24 Hours</div>
-                  <button type="button" className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/70">
-                    <MoonStar className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid lg:grid-cols-[220px_1fr]">
-                <aside className="border-r border-white/10 bg-[#070d1a] p-4 text-sm text-white/80">
-                  <div className="space-y-2">
-                    {['Dashboard', 'Devices', 'Monitoring', 'Logs', 'Alerts', 'Analytics', 'Reports', 'Users', 'Settings'].map((item, index) => (
-                      <div
-                        key={item}
-                        className={`flex cursor-default items-center gap-3 rounded-xl px-3 py-2 ${index === 0 ? 'bg-violet-500/15 text-white ring-1 ring-violet-400/30' : 'text-white/65 hover:bg-white/5'}`}
-                      >
-                        <div className="h-2.5 w-2.5 rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-400" />
-                        {item}
-                      </div>
-                    ))}
-                  </div>
-                </aside>
-
-                <div className="bg-[radial-gradient(circle_at_top,_rgba(139,92,246,0.12),_transparent_50%)] p-5">
-                  <div className="mb-4 flex items-center justify-between">
-                    <div>
-                      <div className="text-2xl font-bold text-white">Dashboard</div>
-                      <div className="text-sm text-white/60">Good Evening, Admin!</div>
-                    </div>
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    {[
-                      ['--', 'Online Devices'],
-                      ['--', 'Connected Devices'],
-                      ['--', 'Critical Alerts'],
-                      ['--', 'Average CPU'],
-                    ].map(([value, label], index) => (
-                      <div key={label} className="rounded-2xl border border-white/10 bg-white/5 p-3">
-                        <div className="text-2xl font-black text-white">{value}</div>
-                        <div className="mt-1 text-xs uppercase tracking-[0.2em] text-white/50">{label}</div>
-                        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/5">
-                          <div
-                            className={`h-full rounded-full ${index % 2 === 0 ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500' : 'bg-gradient-to-r from-sky-500 to-violet-500'}`}
-                            style={{ width: index === 3 ? '42%' : '78%' }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="mt-5 grid gap-4 lg:grid-cols-[1.4fr_0.9fr]">
-                    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                      <div className="mb-3 flex items-center justify-between text-xs uppercase tracking-[0.2em] text-white/60">
-                        <span>CPU Usage (24 Hours)</span>
-                        <span className="rounded-full border border-white/10 bg-white/5 px-2 py-1 text-[10px]">CPU</span>
-                      </div>
-                      <div className="relative h-36 overflow-hidden rounded-2xl bg-[linear-gradient(180deg,rgba(139,92,246,0.08),rgba(15,23,42,0))] p-2">
-                        <svg viewBox="0 0 320 120" className="h-full w-full" preserveAspectRatio="none" aria-label="CPU usage chart">
-                          <defs>
-                            <linearGradient id="lineGlow" x1="0%" x2="100%" y1="0%" y2="0%">
-                              <stop offset="0%" stopColor="#8b5cf6" />
-                              <stop offset="100%" stopColor="#c084fc" />
-                            </linearGradient>
-                          </defs>
-                          <path d="M0,80 C40,50, 60,30, 100,70 S170,95, 210,50 S280,20, 320,40" fill="none" stroke="url(#lineGlow)" strokeWidth="3" strokeLinecap="round" />
-                          <path d="M0,80 C40,50, 60,30, 100,70 S170,95, 210,50 S280,20, 320,40 L320,120 L0,120 Z" fill="rgba(139,92,246,0.15)" />
-                        </svg>
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                      <div className="mb-3 text-xs uppercase tracking-[0.2em] text-white/60">System Information</div>
-                      <div className="space-y-3 text-sm text-white/72">
-                        <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1120] px-3 py-2">
-                          <span>Hostname</span>
-                          <span className="font-medium text-white">SERVER-01</span>
-                        </div>
-                        <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1120] px-3 py-2">
-                          <span>Operating System</span>
-                          <span className="font-medium text-white">Ubuntu 24.04 LTS</span>
-                        </div>
-                        <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1120] px-3 py-2">
-                          <span>Uptime</span>
-                          <span className="font-medium text-white">12h 16m</span>
-                        </div>
-                        <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b1120] px-3 py-2">
-                          <span>Load Average</span>
-                          <span className="font-medium text-white">0.84</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="features" className="bg-white px-8 py-16">
-          <div className="mx-auto max-w-[1600px] text-center">
-            <h2 className="text-4xl font-black tracking-tight text-slate-900 md:text-5xl">
-              Everything You Need to Secure &amp; Monitor
-            </h2>
-            <p className="mx-auto mt-4 max-w-2xl text-lg leading-8 text-slate-600">
-              Powerful features to help you detect threats, monitor systems, and respond instantly.
-            </p>
-          </div>
-
-          <div className="mx-auto mt-12 grid max-w-[1600px] gap-6 md:grid-cols-2 xl:grid-cols-5">
-            {[
-              ['Real-time Monitoring', 'Monitor CPU, memory, disk, network, and more across your devices.'],
-              ['Centralized Logs', 'Collect, search, and analyze logs from all systems in one place.'],
-              ['Smart Alerts', 'Get AI-powered alerts for anomalies and threats with severity prioritization.'],
-              ['AI Insights', 'Predict issues and generate actionable recommendations.'],
-              ['Secure & Compliant', 'Role-based access, audit logs, and encryption-first design.'],
-            ].map(([title, text]) => (
-              <LandingFeature key={title} title={title} text={text} onLearnMore={() => navigate(`/docs#${featureDocsAnchor[title]}`)} />
+        <section className="mx-auto grid max-w-6xl gap-x-16 gap-y-10 px-5 py-20 lg:grid-cols-[20rem_1fr]">
+          <h2 className="text-3xl font-bold leading-tight tracking-tight">Four things it watches for</h2>
+          <dl className="divide-y divide-line border-y border-line">
+            {WATCHES.map(([title, text]) => (
+              <div key={title} className="grid gap-x-8 gap-y-1 py-5 sm:grid-cols-[15rem_1fr]"><dt className="font-semibold">{title}</dt><dd className="max-w-[55ch] text-muted">{text}</dd></div>
             ))}
+          </dl>
+        </section>
+
+        <section className="bg-sunken">
+          <div className="mx-auto grid max-w-6xl gap-12 px-5 py-20 lg:grid-cols-2 lg:gap-20">
+            <div>
+              <h2 className="text-3xl font-bold leading-tight tracking-tight">Scores you can argue with</h2>
+              <p className="mt-4 max-w-[58ch] leading-7 text-muted">Risk reports use fixed rules, not a model you have to trust. Each one lists the exact signals that raised the score, what may fail next, and what to do first.</p>
+            </div>
+            <div>
+              <h2 className="text-3xl font-bold leading-tight tracking-tight">Your data stays with you</h2>
+              <p className="mt-4 max-w-[58ch] leading-7 text-muted">Run the backend on your own server with PostgreSQL or SQLite. Each machine has its own code, stored only as a hash, that you can replace or revoke at any time.</p>
+            </div>
           </div>
         </section>
 
-        <section id="resources" className="bg-slate-50 px-8 py-16">
-          <div className="mx-auto max-w-[1600px]">
-            <div className="max-w-2xl">
-              <div className="text-xs font-bold uppercase tracking-[0.25em] text-blue-600">Resources</div>
-              <h2 className="mt-3 text-4xl font-black tracking-tight text-slate-900">Build with Sentinel AI</h2>
-              <p className="mt-4 text-lg leading-8 text-slate-600">Read the platform documentation, connect a machine agent, and understand the telemetry that powers your workspace.</p>
-            </div>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link to="/docs" className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-600">Read documentation <ArrowRight className="h-4 w-4" /></Link>
-              <Link to="/login" className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 transition hover:border-blue-400 hover:text-blue-700">Open workspace <ArrowRight className="h-4 w-4" /></Link>
-            </div>
-          </div>
+        <section className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-5 py-16">
+          <h2 className="max-w-[24ch] text-3xl font-bold leading-tight tracking-tight">Register a machine, run the agent, see the first heartbeat.</h2>
+          <Link to="/signup" className="btn btn-primary min-h-[3rem] px-5 text-base">Monitor a machine</Link>
         </section>
-
       </main>
-      <footer className="landing-footer bg-[#0b142b] px-8 py-14 text-white">
-        <div className="mx-auto max-w-[1600px]">
-          <div className="grid gap-10 md:grid-cols-[1.4fr_0.8fr_0.8fr]">
-            <div>
-              <Link to="/" className="flex items-center gap-3">
-                <BrandMark compact dark />
-                <span className="text-2xl font-black">Sentinel AI</span>
-              </Link>
-              <p className="mt-5 max-w-sm text-sm leading-7 text-slate-300/70">Real-time infrastructure monitoring, telemetry, logs, and incident intelligence in one workspace.</p>
-            </div>
-            <div>
-              <div className="text-sm font-bold uppercase tracking-[0.2em] text-white/80">Explore</div>
-              <div className="mt-5 space-y-3 text-sm text-slate-300/75">
-                <a href="#product" className="block transition hover:text-white">Product</a>
-                <a href="#features" className="block transition hover:text-white">Features</a>
-                <a href="#resources" className="block transition hover:text-white">Resources</a>
-              </div>
-            </div>
-            <div>
-              <div className="text-sm font-bold uppercase tracking-[0.2em] text-white/80">Workspace</div>
-              <div className="mt-5 space-y-3 text-sm text-slate-300/75">
-                <Link to="/docs" className="block transition hover:text-white">Documentation</Link>
-                <Link to="/login" className="block transition hover:text-white">Log in</Link>
-                <Link to="/signup" className="block transition hover:text-white">Get started</Link>
-              </div>
-            </div>
-          </div>
-          <div className="mt-12 flex flex-col gap-3 border-t border-white/10 pt-6 text-sm text-slate-400 sm:flex-row sm:items-center sm:justify-between">
-            <span>© 2026 Sentinel AI. All rights reserved.</span>
-            <span>Infrastructure visibility for every team.</span>
-          </div>
+
+      <footer className="border-t border-line">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-sm text-muted">
+          <span>© 2026 Sentinel AI</span>
+          <nav aria-label="Footer" className="flex gap-5"><Link to="/docs" className="py-2 hover:text-ink">Docs</Link><Link to="/login" className="py-2 hover:text-ink">Log in</Link><Link to="/signup" className="py-2 hover:text-ink">Sign up</Link></nav>
         </div>
       </footer>
     </div>
   );
 }
-

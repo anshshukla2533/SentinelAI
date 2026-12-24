@@ -12,6 +12,10 @@ import psutil
 import requests
 
 
+# Sent with every request, so the dashboard can show which agents are outdated.
+AGENT_VERSION = "1.1.0"
+
+
 def load_env_file(path):
     """Load KEY=VALUE lines from a simple env file before reading settings."""
     if not path or not os.path.exists(path):
@@ -60,7 +64,6 @@ VERIFY_URL = f"{API_BASE_URL}/agent/verify"
 SERVICE_NAME = os.getenv("SENTINEL_SERVICE_NAME", "local-machine")
 INTERVAL_SECONDS = read_int_setting("SENTINEL_CHECK_INTERVAL", 10, minimum=1)
 REQUEST_TIMEOUT_SECONDS = read_int_setting("SENTINEL_REQUEST_TIMEOUT", 5, minimum=1)
-NOTIFICATION_TARGET = os.getenv("SENTINEL_NOTIFICATION_TARGET")
 ANALYSIS_INTERVAL_SECONDS = read_int_setting("SENTINEL_ANALYSIS_INTERVAL", 60, minimum=10)
 AGENT_TOKEN = os.getenv("SENTINEL_MACHINE_CODE") or os.getenv("SENTINEL_AGENT_TOKEN")
 WATCH_PROCESSES = [
@@ -69,7 +72,15 @@ WATCH_PROCESSES = [
     if process.strip()
 ]
 WATCH_CONTAINERS = os.getenv("SENTINEL_WATCH_CONTAINERS", "").strip()
-REQUEST_HEADERS = {"Authorization": f"Bearer {AGENT_TOKEN}"} if AGENT_TOKEN else None
+
+
+def build_headers(token):
+    if not token:
+        return None
+    return {"Authorization": f"Bearer {token}", "X-Agent-Version": AGENT_VERSION}
+
+
+REQUEST_HEADERS = build_headers(AGENT_TOKEN)
 
 # Use a session for connection pooling to improve performance
 session = requests.Session()
@@ -97,7 +108,7 @@ def validate_config():
             AGENT_TOKEN = input("Paste the machine code from Sentinel dashboard: ").strip()
         except EOFError:
             AGENT_TOKEN = ""
-        REQUEST_HEADERS = {"Authorization": f"Bearer {AGENT_TOKEN}"} if AGENT_TOKEN else None
+        REQUEST_HEADERS = build_headers(AGENT_TOKEN)
 
     if not AGENT_TOKEN:
         raise SystemExit(
@@ -296,7 +307,6 @@ def request_analysis():
         "service_name": SERVICE_NAME,
         "hostname": socket.gethostname(),
         "window_minutes": 30,
-        "notification_target": NOTIFICATION_TARGET,
     }
 
     try:
@@ -368,7 +378,9 @@ def run_collection_cycle(request_report=False):
 def run_agent():
     """Continuously collect and send machine metrics every 10 seconds."""
     validate_config()
-    log("Monitoring agent started")
+    log(f"Monitoring agent {AGENT_VERSION} started")
+    if os.getenv("SENTINEL_NOTIFICATION_TARGET"):
+        log("SENTINEL_NOTIFICATION_TARGET is no longer used. Add an email channel in the dashboard under Settings.")
     log_machine_status()
     send_log("info", "Monitoring agent started")
 

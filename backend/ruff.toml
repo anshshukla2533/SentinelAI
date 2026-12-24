@@ -1,0 +1,3 @@
+# Only real mistakes: undefined names, unused imports, syntax errors. Not style.
+[lint]
+select = ["E9", "F"]

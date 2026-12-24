@@ -37,3 +37,6 @@ export async function revokeMachine(machineId: string, authToken?: string | null
   });
 }
 
+export async function saveMachineRunbook(machineId: string, text: string, authToken?: string | null) {
+  return apiRequest<{ runbook: string | null }>(`/machines/${machineId}/runbook`, { method: 'PUT', json: { text }, authToken });
+}

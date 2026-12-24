@@ -1,0 +1,121 @@
+# Full self-hosted stack. See deploy/README.md.
+name: sentinel
+
+x-backend: &backend
+  image: sentinel-backend
+  build:
+    context: ..
+    dockerfile: deploy/backend.Dockerfile
+  env_file: .env
+  environment: &backend-env
+    SENTINEL_ENV: production
+    DATABASE_URL: postgresql://sentinel:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/sentinel
+    SENTINEL_CLERK_ISSUER: ${SENTINEL_CLERK_ISSUER:?set SENTINEL_CLERK_ISSUER in deploy/.env}
+    SENTINEL_ALLOWED_ORIGINS: ${SENTINEL_PUBLIC_URL:?set SENTINEL_PUBLIC_URL in deploy/.env}
+    SENTINEL_ROOT_PATH: /api
+    SENTINEL_MIGRATE_ON_STARTUP: "false"
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: sentinel
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sentinel", "-d", "sentinel"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    logging: *logging
+
+  # Runs once per deployment and exits. The backend starts only if it succeeds.
+  migrate:
+    <<: *backend
+    command: ["python", "-m", "app.migrations"]
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  backend:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    logging: *logging
+
+  # Deletes rows past their retention period once a day.
+  cleanup:
+    <<: *backend
+    restart: unless-stopped
+    init: true
+    command: ["sh", "-c", "while :; do python -m app.maintenance || echo 'Cleanup failed; retrying tomorrow'; sleep 86400; done"]
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    logging: *logging
+
+  # Writes a database dump to deploy/backups at start and then once a day.
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    init: true
+    environment:
+      PGHOST: postgres
+      PGUSER: sentinel
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: sentinel
+      KEEP_DAYS: ${SENTINEL_BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backups:/backups
+      - ./backup.sh:/usr/local/bin/sentinel-backup:ro
+    entrypoint: ["sh", "-c", "while :; do sh /usr/local/bin/sentinel-backup || echo 'Backup FAILED'; sleep 86400; done"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    logging: *logging
+
+  web:
+    image: sentinel-web
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+      args:
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:?set VITE_CLERK_PUBLISHABLE_KEY in deploy/.env}
+    restart: unless-stopped
+    environment:
+      SENTINEL_PUBLIC_URL: ${SENTINEL_PUBLIC_URL}
+    ports:
+      - "${SENTINEL_HTTP_PORT:-80}:80"
+      - "${SENTINEL_HTTPS_PORT:-443}:443"
+    volumes:
+      - certificates:/data
+    healthcheck:
+      # Caddy's local admin endpoint answers once the site is being served, for any public address.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *logging
+
+volumes:
+  database:
+  certificates:

@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sentinel
+          POSTGRES_PASSWORD: sentinel
+          POSTGRES_DB: sentinel_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sentinel -d sentinel_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Audit dependencies
+        run: pipx run pip-audit -r requirements.txt
+      - name: Lint
+        run: python -m ruff check . ../agent
+      - name: Run tests
+        run: python -m pytest
+        env:
+          TEST_DATABASE_URL: postgresql://sentinel:sentinel@127.0.0.1:5432/sentinel_test
+          SENTINEL_ENV: test
+          SENTINEL_CLERK_ISSUER: https://tests.clerk.local
+          SENTINEL_ALLOWED_ORIGINS: http://localhost:3000
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Lint
+        run: npm run lint
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: |
+          pip install -r backend/requirements.txt
+          cd frontend
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Test in a real browser
+        working-directory: frontend
+        run: npm run test:e2e
+        env:
+          SENTINEL_PYTHON: python
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-traces
+          path: frontend/test-results
+          retention-days: 7
+
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the full stack
+        run: |
+          cat > .env <<EOF
+          SENTINEL_PUBLIC_URL=http://localhost
+          POSTGRES_PASSWORD=ci-only
+          SENTINEL_CLERK_ISSUER=https://ci.clerk.local
+          VITE_CLERK_PUBLISHABLE_KEY=pk_test_Y2kuY2xlcmsubG9jYWwk
+          EOF
+          docker compose up -d --build --wait --wait-timeout 180 web
+      - name: Check that it answers
+        run: |
+          curl -fsS http://localhost/api/ready
+          curl -fsS http://localhost/dashboard | grep -q '<div id="root">'
+          curl -fsS http://localhost/api/downloads/agent/agent.py -o /dev/null
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs

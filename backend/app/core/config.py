@@ -25,6 +25,13 @@ SMTP_FROM = os.getenv("SENTINEL_SMTP_FROM", SMTP_USER or "alerts@sentinel-ai.loc
 SMTP_USE_TLS = os.getenv("SENTINEL_SMTP_TLS", "true").lower() != "false"
 
 
+# A request can hold one database connection while it waits for a worker thread. If more requests
+# run than there are connections, every thread can end up waiting for one and the server stalls.
+# Extra requests therefore wait before they start. The pool is twice as large, because work that
+# continues after the response needs a second connection.
+MAX_ACTIVE_REQUESTS = 15
+
+
 def _env_int(name: str, default: int) -> int:
     raw = os.getenv(name)
     if raw is None or not raw.strip():
@@ -41,7 +48,54 @@ METRICS_RETENTION_DAYS = _env_int("SENTINEL_METRICS_RETENTION_DAYS", 14)
 LOGS_RETENTION_DAYS = _env_int("SENTINEL_LOGS_RETENTION_DAYS", 30)
 REPORTS_RETENTION_DAYS = _env_int("SENTINEL_REPORTS_RETENTION_DAYS", 30)
 INCIDENTS_RETENTION_DAYS = _env_int("SENTINEL_INCIDENTS_RETENTION_DAYS", 180)
-CLEANUP_ON_STARTUP = os.getenv("SENTINEL_CLEANUP_ON_STARTUP", "false").strip().lower() in {"1", "true", "yes"}
+NOTIFICATIONS_RETENTION_DAYS = _env_int("SENTINEL_NOTIFICATIONS_RETENTION_DAYS", 30)
+AUDIT_RETENTION_DAYS = _env_int("SENTINEL_AUDIT_RETENTION_DAYS", 365)
+UPTIME_RETENTION_DAYS = _env_int("SENTINEL_UPTIME_RETENTION_DAYS", 30)
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    return raw in {"1", "true", "yes"} if raw else default
+
+
+# Turn off when a deployment runs `python -m app.migrations` as its own step.
+MIGRATE_ON_STARTUP = _env_bool("SENTINEL_MIGRATE_ON_STARTUP", True)
+# Public path prefix when a proxy strips it before forwarding, for example /api.
+ROOT_PATH = os.getenv("SENTINEL_ROOT_PATH", "").rstrip("/")
+CLEANUP_ON_STARTUP = _env_bool("SENTINEL_CLEANUP_ON_STARTUP", False)
+
+# Offline checks and notification retries.
+BACKGROUND_CHECKS = _env_bool("SENTINEL_BACKGROUND_CHECKS", True)
+BACKGROUND_INTERVAL_SECONDS = max(5, _env_int("SENTINEL_BACKGROUND_INTERVAL", 15))
+OFFLINE_AFTER_SECONDS = max(30, _env_int("SENTINEL_OFFLINE_AFTER", 90))
+NOTIFICATIONS_ENABLED = _env_bool("SENTINEL_NOTIFICATIONS_ENABLED", True)
+# Webhooks to loopback/private addresses are useful locally but unsafe on a shared server.
+ALLOW_PRIVATE_WEBHOOKS = _env_bool("SENTINEL_ALLOW_PRIVATE_WEBHOOKS", not IS_PRODUCTION)
+# The same for uptime checks. Allow it when this server should watch machines on your own network.
+ALLOW_PRIVATE_CHECKS = _env_bool("SENTINEL_ALLOW_PRIVATE_CHECKS", not IS_PRODUCTION)
+
+# Alerts on phones and desktops are on once this key is set. Create one with `python -m app.webpush`.
+VAPID_PRIVATE_KEY = os.getenv("SENTINEL_VAPID_PRIVATE_KEY", "").strip()
+
+
+def vapid_public_key(private: str) -> str | None:
+    if not private:
+        return None
+    from app.webpush import b64encode, private_key, public_bytes
+
+    try:
+        return b64encode(public_bytes(private_key(private)))
+    except ValueError as error:
+        raise RuntimeError("SENTINEL_VAPID_PRIVATE_KEY is not valid. Create one with python -m app.webpush") from error
+
+
+VAPID_PUBLIC_KEY = vapid_public_key(VAPID_PRIVATE_KEY)
+
+REPORT_COOLDOWN_MINUTES = _env_int("SENTINEL_REPORT_COOLDOWN_MINUTES", 15)
+
+# Request limits. The rate limit is per credential and per worker process; 0 disables it.
+RATE_LIMIT_PER_MINUTE = _env_int("SENTINEL_RATE_LIMIT_PER_MINUTE", 1200)
+MAX_BODY_BYTES = _env_int("SENTINEL_MAX_BODY_BYTES", 65536)
 
 LOG_LEVEL = os.getenv("SENTINEL_LOG_LEVEL", "INFO").strip().upper() or "INFO"
 
@@ -72,6 +126,8 @@ def _parse_allowed_origins():
 
 
 ALLOWED_ORIGINS = _parse_allowed_origins()
+# Push services want an address of whoever runs this server, in case messages cause trouble.
+VAPID_CONTACT = os.getenv("SENTINEL_VAPID_CONTACT", "").strip() or ALLOWED_ORIGINS[0]
 
 
 def validate_config() -> None:
@@ -89,6 +145,9 @@ def validate_config() -> None:
         errors.append("SENTINEL_SMTP_PORT must be between 1 and 65535")
     if SMTP_TIMEOUT <= 0:
         errors.append("SENTINEL_SMTP_TIMEOUT must be greater than 0")
+
+    if VAPID_PRIVATE_KEY and not VAPID_CONTACT.startswith(("https://", "mailto:")):
+        errors.append("SENTINEL_VAPID_CONTACT must start with https:// or mailto:")
 
     if errors:
         raise RuntimeError("Invalid production configuration: " + "; ".join(errors))
