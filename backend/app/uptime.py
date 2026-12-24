@@ -136,6 +136,9 @@ def probe(url: str) -> Probe:
         client.request("GET", target, headers=headers)
         # Redirects are not followed: they could lead to an address that was never checked.
         status = client.getresponse().status
+        # On Linux, giving up looks like a normal end of the headers instead of an error.
+        if timed_out.is_set():
+            raise TimeoutError
         latency = round((time.monotonic() - started) * 1000)
         if status >= 400:
             return Probe(False, latency, status, f"Answered with HTTP {status}", expires_at)
