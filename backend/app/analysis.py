@@ -130,7 +130,7 @@ def build_prevention_steps(risk_level, predicted_failure):
     return "Review recent error logs; inspect active incidents; prepare rollback or capacity mitigation."
 
 
-def build_analysis_report(service_name, hostname, metrics, logs, open_incidents, limits: Thresholds = DEFAULTS):
+def build_analysis_report(service_name, hostname, metrics, logs, open_incidents, limits: Thresholds = DEFAULTS, unusual: list[str] | None = None):
     latest_metric = metrics[-1] if metrics else None
     avg_cpu = average([metric.cpu for metric in metrics])
     avg_memory = average([metric.memory for metric in metrics])
@@ -175,6 +175,11 @@ def build_analysis_report(service_name, hostname, metrics, logs, open_incidents,
     if open_incidents:
         score += min(25, len(open_incidents) * 15)
         reasons.append(f"{len(open_incidents)} active incidents are already open")
+
+    if unusual:
+        # Whoever turned this on wants to know, so it is enough for a warning by itself.
+        score += 50
+        reasons.extend(unusual)
 
     for forecast in forecasts:
         score += forecast["score"]

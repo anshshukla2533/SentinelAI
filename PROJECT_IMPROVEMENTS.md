@@ -3,8 +3,8 @@
 > This document is a review and recommendation only. No source code is changed.
 > It builds on `docs/PROJECT_ANALYSIS.md`, `docs/IMPLEMENTATION_PLAN.md`, and the current implementation.
 >
-> **Status, 2026-12-23.** The assessment below describes the project before this work.
-> All P0, P1, and P2 items are implemented. P3 is not started.
+> **Status, 2026-12-24.** The assessment below describes the project before this work.
+> All items are implemented, except P3-5 (cloud checks), which needs servers in other regions.
 > The current list of open work is in [`docs/REMAINING_WORK.md`](docs/REMAINING_WORK.md).
 
 ---

@@ -26,6 +26,26 @@ class RunbookUpdate(BaseModel):
         return self.text.replace("\r\n", "\n").strip() or None
 
 
+class AdaptiveUpdate(BaseModel):
+    enabled: bool
+
+
+class TagsUpdate(BaseModel):
+    tags: list[str] = Field(max_length=10)
+
+    @field_validator("tags")
+    @classmethod
+    def clean_tags(cls, value: list[str]) -> list[str]:
+        cleaned = sorted({" ".join(tag.lower().split()) for tag in value} - {""})
+        if any(len(tag) > 30 for tag in cleaned):
+            raise ValueError("A tag can have at most 30 characters")
+        return cleaned
+
+
+class DependenciesUpdate(BaseModel):
+    service_ids: list[int] = Field(max_length=50)
+
+
 class StepUpdate(BaseModel):
     step: str = Field(min_length=1, max_length=10000)
     done: bool

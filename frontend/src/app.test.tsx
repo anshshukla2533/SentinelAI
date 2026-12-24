@@ -73,7 +73,7 @@ describe('responding to an incident', () => {
   const context = {
     incident: { id: 3, machine_id: 'm1', service_id: 7, service_name: 'postgres', title: 'postgres is not running', severity: 'critical', status: 'open', source: 'health', created_at: new Date().toISOString(), done_steps: ['Check the disk'] },
     events: [], metrics: [], logs: [], logs_count: 0, metrics_count: 0, report: null, window_start: new Date().toISOString(), window_end: new Date().toISOString(),
-    runbook: 'Ask javascript:alert(1) or https://wiki.example.com\n- [ ] Check the disk\n- [ ] Restart it', steps: ['Check the disk', 'Restart it'], on_status_page: true,
+    runbook: 'Ask javascript:alert(1) or https://wiki.example.com\n- [ ] Check the disk\n- [ ] Restart it', steps: ['Check the disk', 'Restart it'], on_status_page: true, possible_causes: [], affects: [{ id: 9, name: 'shop', machine_name: 'Web server', status: 'healthy', incident_id: null, direct: true }],
   };
 
   it('shows runbook steps and saves the ones checked off', async () => {
@@ -82,6 +82,7 @@ describe('responding to an incident', () => {
     expect((await screen.findByLabelText<HTMLInputElement>('Check the disk')).checked).toBe(true);
     await userEvent.click(screen.getByLabelText('Restart it'));
     await waitFor(() => expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ step: 'Restart it', done: true }));
+    screen.getByRole('link', { name: 'shop' });
     expect(screen.getByRole('link', { name: 'https://wiki.example.com' }).getAttribute('rel')).toBe('noreferrer');
     expect(screen.queryByRole('link', { name: /javascript/ })).toBeNull();
   });
@@ -141,6 +142,38 @@ describe('saved views', () => {
     expect(screen.queryByRole('button', { name: 'Remove view Errors' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Save this view' }));
     expect(screen.queryByLabelText('Share with the workspace')).toBeNull();
+  });
+});
+
+describe('API tokens', () => {
+  it('shows a new token once', async () => {
+    const row = { id: 1, name: 'Script', prefix: 'sk_read_abc', created_by: 'maya@example.com', created_at: new Date().toISOString(), expires_at: null, last_used_at: null };
+    const calls = fakeApi('admin', { 'POST /api-tokens': { ...row, token: 'sk_read_secret' }, 'GET /api-tokens': [row] });
+    openApp('/dashboard/settings');
+    await userEvent.type(await screen.findByLabelText('Token name'), 'Script');
+    await userEvent.selectOptions(screen.getByLabelText('Expires after'), 'Never');
+    await userEvent.click(screen.getByRole('button', { name: 'Create token' }));
+    await screen.findByText('sk_read_secret');
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ name: 'Script', days: null });
+    await userEvent.click(screen.getByRole('button', { name: 'I copied it' }));
+    expect(screen.queryByText('sk_read_secret')).toBeNull();
+  });
+
+  it('is hidden from members, who cannot list tokens', async () => {
+    const calls = fakeApi('member');
+    openApp('/dashboard/settings');
+    await screen.findByText(/Not set up on this server/);
+    expect(screen.queryByText('API tokens')).toBeNull();
+    expect(calls.some((call) => call.path === '/api-tokens')).toBe(false);
+  });
+});
+
+describe('adaptive limits', () => {
+  it('says when it is still learning', async () => {
+    const adaptive = { enabled: true, days: 3, needed_days: 7, cpu: null, memory: null };
+    fakeApi('admin', { 'GET /services/7': { ...service, adaptive } });
+    openApp('/dashboard/services/7');
+    await screen.findByText(/data for 3 of the 7 days it needs, and gives no warnings until then/);
   });
 });
 

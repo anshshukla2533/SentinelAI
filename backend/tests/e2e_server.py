@@ -20,6 +20,8 @@ os.environ.update(
     SENTINEL_BACKGROUND_CHECKS="false",
     SENTINEL_RATE_LIMIT_PER_MINUTE="100000",
     SENTINEL_SMTP_HOST="",
+    # Not a secret: a made-up key for these tests only.
+    SENTINEL_VAPID_PRIVATE_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDk",
     SENTINEL_LOG_LEVEL="WARNING",
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

@@ -31,6 +31,7 @@ class NotificationEvent(Base):
     organization_id = Column("org_id", String(255), ForeignKey("organizations.id"), nullable=False, index=True)
     # No foreign keys: delivery history outlives deleted channels, incidents, and reports.
     channel_id = Column(Integer, nullable=True, index=True)
+    push_subscription_id = Column(Integer, nullable=True)
     incident_id = Column(Integer, nullable=True, index=True)
     report_id = Column(Integer, nullable=True)
     email_target = Column(String(320), nullable=True)

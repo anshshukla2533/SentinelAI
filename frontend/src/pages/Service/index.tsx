@@ -13,6 +13,8 @@ import type { IncidentRecord, LogRecord, ReportRecord, ServiceDetail, ServiceLim
 import { Runbook } from '../../components/common/Runbook';
 import { useWatchlist } from '../../hooks/useWatchlist';
 import { useWorkspace } from '../../workspace';
+import { Adaptive } from './Adaptive';
+import { Relations } from './Relations';
 import { Uptime } from './Uptime';
 
 type LimitField = { key: keyof ServiceLimits; label: string; hint: string; min: number; max: number };
@@ -128,7 +130,10 @@ function ServiceView({ serviceId }: { serviceId: string }) {
         {container
           ? <p className="text-sm text-muted">The agent reports only whether this container is running, so there is nothing to limit. An incident opens when it stops.</p>
           : <LimitsForm service={service} fields={hasMetrics ? [...USAGE_FIELDS, ...RISK_FIELDS] : USAGE_FIELDS} onSaved={() => { refresh(); refreshWorkspace(); }} />}
+        {service.adaptive ? <Adaptive serviceId={service.id} state={service.adaptive} onSaved={refresh} /> : null}
       </Panel>
+
+      <Relations service={service} onChange={() => { refresh(); refreshWorkspace(); }} />
 
       <Panel title="Recent logs" flush>
         {!logs.data ? <Skeleton rows={3} /> : logs.data.length ? <LogTable logs={logs.data} /> : <EmptyState title="No logs from this service" />}

@@ -1,5 +1,5 @@
 import { apiRequest } from '../api';
-import type { IncidentEventRecord, IncidentRecord, LogRecord, MetricRecord, ReportRecord } from '../types';
+import type { IncidentEventRecord, IncidentRecord, LogRecord, MetricRecord, RelatedService, ReportRecord } from '../types';
 
 export type IncidentContext = {
   incident: IncidentRecord;
@@ -14,6 +14,8 @@ export type IncidentContext = {
   runbook: string | null;
   steps: string[];
   on_status_page: boolean;
+  affects: RelatedService[];
+  possible_causes: RelatedService[];
 };
 
 export async function updateIncidentStatus(incidentId: number, status: string, authToken?: string | null) {

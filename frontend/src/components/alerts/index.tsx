@@ -9,6 +9,7 @@ import type { IncidentRecord } from '../../types';
 import { useWorkspace } from '../../workspace';
 import { LineChart } from '../charts';
 import { Notice, Skeleton, StatusBadge } from '../common';
+import { RelatedList } from '../device/RelatedList';
 import { RunbookText } from '../common/RunbookText';
 import { LogTable } from '../logs';
 
@@ -162,6 +163,14 @@ export function IncidentDetail({ incidentId }: { incidentId: number }) {
         </div>
         {actionError || error ? <div className="mt-4"><Notice tone="error">{actionError || error}</Notice></div> : null}
       </div>
+
+      {context.possible_causes.length || context.affects.length ? (
+        <section className="panel p-4">
+          <h3 className="font-semibold">Related services</h3>
+          {context.possible_causes.length ? <><p className="mt-2 text-sm">These have problems too, and may be the cause:</p><RelatedList services={context.possible_causes} /></> : null}
+          {context.affects.length ? <><p className="mt-2 text-sm">These need it, so they may be affected:</p><RelatedList services={context.affects} /></> : null}
+        </section>
+      ) : null}
 
       {runbook ? (
         <section className="panel p-4">

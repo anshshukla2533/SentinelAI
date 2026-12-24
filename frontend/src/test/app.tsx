@@ -14,7 +14,7 @@ export const machine: MachineRecord = {
 export const service: ServiceDetail = {
   id: 7, name: 'postgres', process_name: 'postgres', status: 'warning', last_seen_at: now, machine_id: 'm1',
   machine_name: 'Web server', machine_connection: 'online', latest_metric: null, open_incidents_count: 1,
-  limits, default_limits: limits, runbook: null,
+  limits, default_limits: limits, runbook: null, tags: [], adaptive: null,
 };
 export const incident: IncidentRecord = {
   id: 3, machine_id: 'm1', service_id: 7, service_name: 'postgres', title: 'postgres is not running',
@@ -43,10 +43,13 @@ export function fakeApi(role: Role, extra: Record<string, Handler> = {}) {
     'GET /services/7/uptime': { check: null },
     'GET /status-page': { title: 'Ops team', slug: null, enabled: false, expires_at: null, expired: false, services: [] },
     'GET /views': [],
+    'GET /services/7/dependencies': { needs: [], needed_by: [] },
+    'GET /push': { public_key: null, devices: [] },
+    'GET /api-tokens': [],
     'GET /machines/m1/runbook': { runbook: null },
     'GET /incidents': [incident],
     'GET /incidents/3/context': {
-      incident, events: [], metrics: [], logs: [], report: null, window_start: now, window_end: now, runbook: null, steps: [], on_status_page: false,
+      incident, events: [], metrics: [], logs: [], report: null, window_start: now, window_end: now, runbook: null, steps: [], on_status_page: false, affects: [], possible_causes: [],
     },
     'GET /reports': [],
     'GET /logs': [],

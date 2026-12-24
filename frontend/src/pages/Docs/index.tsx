@@ -110,6 +110,8 @@ export function DocsPage() {
             <p>Write a runbook on the service page. It appears in every incident and alert, and lines that start with <code>- [ ]</code> become steps to check off. Afterwards, download the incident as a report with its timeline, metrics, and logs.</p>
             <p>A machine can have a runbook too, on the Machines page. It is used when the machine stops reporting, and for its services without their own.</p>
             <p>To reuse filters on Incidents, Metrics, Logs, or Risk reports, choose <strong>Save this view</strong>. Share it to show it to everyone in the workspace.</p>
+            <p>On a service page, record which other services it needs. Incidents then list what else may be affected, and related services that have problems too. Tags group services on the Machines page.</p>
+            <p>If a service has a daily rhythm, turn on <strong>Also warn about unusual load</strong> there. It compares CPU and memory with the same time of day on earlier days, once it has data for 7 days.</p>
             <p>Add notes to record what you found. Before planned work, schedule maintenance in Settings to silence new incidents.</p>
           </Section>
 
@@ -122,6 +124,7 @@ export function DocsPage() {
           <Section id="notifications">
             <p>Add email, Slack, Discord, or webhook channels in Settings, then send a test. A message goes out when an incident opens, becomes more severe, or resolves. Repeated checks of the same problem do not send more messages. Failed deliveries are tried up to five times.</p>
             <p>A channel can also get a summary every 24 hours, with the incidents still open, the highest risk, and machines that stopped reporting.</p>
+            <p>For alerts on your own phone or desktop, use <strong>Alerts on your devices</strong> in Settings. The backend needs <code>SENTINEL_VAPID_PRIVATE_KEY</code> for this, which <code>python -m app.webpush</code> creates. On an iPhone or iPad, add this site to the Home Screen first.</p>
             <p>Email also needs the <code>SENTINEL_SMTP_*</code> settings on the backend.</p>
           </Section>
 
@@ -143,7 +146,8 @@ export function DocsPage() {
                 <tbody>{ENDPOINTS.map(([method, path, purpose, access]) => <tr key={method + path}><td className="font-mono">{method}</td><td className="whitespace-nowrap font-mono">{path}</td><td>{purpose}</td><td className="whitespace-nowrap text-muted">{access}</td></tr>)}</tbody>
               </table>
             </div>
-            <p>Send a machine code as <code>Authorization: Bearer …</code>. Session requests use your own workspace unless you add an <code>X-Workspace-Id</code> header. The full interactive reference is at <a className="link" href={`${API_BASE_URL}/docs`}>{API_BASE_URL}/docs</a>.</p>
+            <p>For scripts, an admin can create an API token in Settings. Send it as <code>Authorization: Bearer …</code>. It reads machines, services, metrics, logs, incidents, and reports of one workspace, and cannot change anything.</p>
+            <p>Agents send their machine code the same way. Session requests use your own workspace unless you add an <code>X-Workspace-Id</code> header. The full interactive reference is at <a className="link" href={`${API_BASE_URL}/docs`}>{API_BASE_URL}/docs</a>.</p>
           </Section>
 
           <Section id="troubleshooting">

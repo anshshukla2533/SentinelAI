@@ -24,6 +24,7 @@ from .core import config
 from .core.time import as_utc, utcnow
 from .incidents import add_event
 from .models import (
+    ApiToken,
     AnalysisReport,
     AuditEvent,
     Incident,
@@ -37,8 +38,10 @@ from .models import (
     Organization,
     OrganizationInvitation,
     OrganizationMember,
+    PushSubscription,
     SavedView,
     Service,
+    ServiceDependency,
     StatusPage,
     UptimeCheck,
     UptimeResult,
@@ -72,10 +75,13 @@ WORKSPACE_TABLES = (
     Metric,
     UptimeResult,
     UptimeCheck,
+    ServiceDependency,
     Service,
     Machine,
     StatusPage,
     SavedView,
+    ApiToken,
+    PushSubscription,
     OrganizationInvitation,
     OrganizationMember,
     AuditEvent,
@@ -313,6 +319,15 @@ def remove_member(user_id: int, user: User = Depends(get_current_user), db: Sess
         raise HTTPException(status_code=403, detail="Only the workspace owner can remove members")
     member = _member_or_404(db, user, user_id)
     _unassign_open_incidents(db, user.workspace_id, user_id)
+    # They may have kept a copy of their tokens, and their devices must stop getting alerts.
+    db.execute(
+        delete(ApiToken).where(ApiToken.organization_id == user.workspace_id, ApiToken.created_by_user_id == user_id)
+    )
+    db.execute(
+        delete(PushSubscription).where(
+            PushSubscription.organization_id == user.workspace_id, PushSubscription.user_id == user_id
+        )
+    )
     record(db, user, "Left the workspace" if user_id == user.id else f"Removed {db.get(User, user_id).email}")
     db.delete(member)
     db.commit()

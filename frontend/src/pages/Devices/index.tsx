@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth';
 import { ConfirmButton, EmptyState, Notice, PageHeader, Panel, Skeleton, StatusBadge } from '../../components/common';
 import { ServiceTable } from '../../components/device';
@@ -41,6 +41,16 @@ export function DevicesPage() {
   const [runbookId, setRunbookId] = useState('');
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
+  const [params, setParams] = useSearchParams();
+  const tags = [...new Set(services.flatMap((service) => service.tags))].sort();
+  // A tag that is gone would hide everything.
+  const tag = tags.find((item) => item === params.get('tag')) ?? '';
+  const setTag = (value: string) => setParams((current) => {
+    const next = new URLSearchParams(current);
+    if (value) next.set('tag', value);
+    else next.delete('tag');
+    return next;
+  }, { replace: true });
   const runbookOf = machines.find((machine) => machine.id === runbookId);
   const visible = machines.filter((machine) => !selectedMachineId || machine.id === selectedMachineId);
 
@@ -114,8 +124,13 @@ export function DevicesPage() {
         ) : null}
       </section>
 
-      <Panel title="Services" flush>
-        {services.length ? <ServiceTable services={services} /> : <EmptyState title="No services reported yet" text="Set SENTINEL_WATCH_PROCESSES or SENTINEL_WATCH_CONTAINERS on the agent to track more than the machine itself." />}
+      <Panel title="Services" flush action={tags.length ? (
+        <select aria-label="Tag" className="input w-auto" value={tag} onChange={(event) => setTag(event.target.value)}>
+          <option value="">All tags</option>
+          {tags.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
+      ) : undefined}>
+        {services.length ? <ServiceTable services={services.filter((service) => !tag || service.tags.includes(tag))} /> : <EmptyState title="No services reported yet" text="Set SENTINEL_WATCH_PROCESSES or SENTINEL_WATCH_CONTAINERS on the agent to track more than the machine itself." />}
       </Panel>
     </div>
   );

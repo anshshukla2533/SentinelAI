@@ -3,13 +3,13 @@ import re
 import secrets
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, Depends, Header, HTTPException, status
+from fastapi import BackgroundTasks, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.clerk import verify_clerk_token
 from .core.time import as_utc, utcnow
 from .database import SessionLocal
-from .models import Machine, Organization, OrganizationMember, User
+from .models import ApiToken, Machine, Organization, OrganizationMember, User
 from .notifications import deliver_pending
 from .offline import mark_recovered
 
@@ -17,6 +17,24 @@ from .offline import mark_recovered
 HEARTBEAT_WRITE_SECONDS = 10
 AGENT_VERSION_PATTERN = re.compile(r"[0-9A-Za-z.+-]{1,40}")
 PLACEHOLDER_EMAIL_DOMAIN = "@clerk.sentinel.local"
+API_TOKEN_PREFIX = "sk_read_"
+# A token can read only this. New routes stay closed to tokens until they are added here.
+API_TOKEN_ROUTES = {
+    "/machines",
+    "/machines/activity",
+    "/services",
+    "/services/{service_id}",
+    "/services/{service_id}/uptime",
+    "/services/{service_id}/dependencies",
+    "/metrics",
+    "/metrics/history",
+    "/incidents",
+    "/incidents/{incident_id}/context",
+    "/incidents/{incident_id}/export",
+    "/logs",
+    "/reports",
+    "/reports/{report_id}",
+}
 
 
 def get_db():
@@ -132,7 +150,31 @@ def _user_from_clerk_token(db: Session, token: str) -> User:
     return _resolve_clerk_user(db, claims)
 
 
+def _user_from_api_token(db: Session, token: str, request: Request, workspace_id: str | None) -> User:
+    """The person who created the token, limited to viewing its workspace."""
+    now = utcnow()
+    row = db.query(ApiToken).filter(ApiToken.token_hash == hash_machine_api_key(token)).first()
+    if (
+        row is None
+        or (row.expires_at is not None and as_utc(row.expires_at) <= now)
+        or membership_role(db, row.created_by_user_id, row.organization_id) is None
+    ):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired API token")
+    if request.method != "GET" or getattr(request.scope.get("route"), "path", None) not in API_TOKEN_ROUTES:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="API tokens cannot use this route")
+    if workspace_id and workspace_id != row.organization_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This token belongs to another workspace")
+    organization_id, user_id = row.organization_id, row.created_by_user_id
+    if row.last_used_at is None or (now - as_utc(row.last_used_at)).total_seconds() >= 60:
+        row.last_used_at = now
+        db.commit()
+    user = db.get(User, user_id)
+    user.workspace_id, user.workspace_role = organization_id, "viewer"
+    return user
+
+
 def get_current_user(
+    request: Request,
     authorization: str | None = Header(default=None),
     x_workspace_id: str | None = Header(default=None),
     db: Session = Depends(get_db),
@@ -141,6 +183,9 @@ def get_current_user(
     token = _extract_bearer_token(authorization)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+
+    if token.startswith(API_TOKEN_PREFIX):
+        return _user_from_api_token(db, token, request, x_workspace_id)
 
     if token.count(".") != 2:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token")

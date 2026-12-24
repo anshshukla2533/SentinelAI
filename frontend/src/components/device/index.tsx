@@ -22,7 +22,7 @@ export function ServiceTable({ services }: { services: ServiceSummary[] }) {
       <tbody>
         {services.map((service) => (
           <tr key={service.id}>
-            <td className="whitespace-nowrap"><Link to={`/dashboard/services/${service.id}`} className="link font-semibold">{service.name}</Link><span className="block text-muted">{service.machine_name ?? service.hostname}</span></td>
+            <td className="whitespace-nowrap"><Link to={`/dashboard/services/${service.id}`} className="link font-semibold">{service.name}</Link><span className="block text-muted">{service.machine_name ?? service.hostname}</span>{service.tags.length ? <span className="block text-[0.8125rem] text-muted">{service.tags.join(', ')}</span> : null}</td>
             {/* The last known health means nothing once the machine is silent. */}
             <td><StatusBadge status={['offline', 'revoked'].includes(service.machine_connection ?? '') ? service.machine_connection! : service.status} /></td>
             <td><Usage value={service.latest_metric?.cpu} limit={service.limits.cpu_limit} /></td>

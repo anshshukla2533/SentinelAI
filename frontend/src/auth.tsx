@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAuth as useClerkAuth, useUser as useClerkUser } from '@clerk/clerk-react';
 import { apiRequest } from './api';
+import { forgetPush } from './services/push';
 
 export type AuthUser = {
   id: number;
@@ -76,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfile, clerkUser?.id]);
 
   const logout = useCallback(async () => {
+    await forgetPush();
     await signOut();
     setUser(null);
   }, [signOut]);

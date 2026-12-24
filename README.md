@@ -82,6 +82,21 @@ Automatic incident creation when services become unhealthy.
 
 ---
 
+### Tags, dependencies, and unusual load
+
+- Tag services and filter the Machines page by tag
+- Record which services need which. An incident then shows what else is affected and what may have caused it.
+- Optional per service: warn when CPU or memory is far above what is usual at that time of day, learned from the last 14 days
+
+---
+
+### Alerts on devices, and API tokens
+
+- Install the dashboard as an app and get alerts on a phone or desktop, also while it is closed
+- Read-only API tokens for scripts, with an expiry date and a revoke button
+
+---
+
 ### Saved views
 
 - Save filters on Incidents, Metrics, Logs, and Risk reports, for yourself or for the whole workspace
@@ -216,6 +231,7 @@ Copy `backend/.env.example` to `backend/.env`. Key values:
 | `SENTINEL_NOTIFICATIONS_ENABLED` | Master switch for incident notifications |
 | `SENTINEL_ALLOW_PRIVATE_WEBHOOKS` | Allow `http://` and private-network webhooks (default: only outside production) |
 | `SENTINEL_ALLOW_PRIVATE_CHECKS` | Allow uptime checks of private addresses (default: only outside production). Anyone who can sign in could then probe that network. |
+| `SENTINEL_VAPID_PRIVATE_KEY`, `SENTINEL_VAPID_CONTACT` | Turn on alerts on devices. Create the key with `python -m app.webpush` in `backend`; the contact is an `https://` or `mailto:` address. |
 | `SENTINEL_REPORT_COOLDOWN_MINUTES` | How long an unchanged risk result updates the same report (default 15) |
 | `SENTINEL_RATE_LIMIT_PER_MINUTE`, `SENTINEL_MAX_BODY_BYTES` | Request limits per credential and per request |
 

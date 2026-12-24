@@ -54,7 +54,29 @@ export type ServiceLimits = {
   forecast_hours: number;
 };
 
-export type ServiceDetail = ServiceSummary & { default_limits: ServiceLimits; runbook: string | null };
+export type ServiceDetail = ServiceSummary & { default_limits: ServiceLimits;
+  runbook: string | null;
+  /** Null until the service sends metrics. */
+  adaptive: { enabled: boolean; days: number; needed_days: number; cpu: UsualRange | null; memory: UsualRange | null } | null;
+};
+
+export type UsualRange = { usual: number; limit: number };
+
+export type RelatedService = { id: number; name: string; machine_name: string; status: string; incident_id: number | null; direct: boolean };
+
+export type DependencyRecord = { needs: RelatedService[]; needed_by: RelatedService[] };
+
+export type DeviceRecord = { id: number; endpoint: string; label: string; min_severity: 'warning' | 'critical'; created_at: string };
+
+export type ApiTokenRecord = {
+  id: number;
+  name: string;
+  prefix: string;
+  created_by: string;
+  created_at: string;
+  expires_at: string | null;
+  last_used_at: string | null;
+};
 
 export type ServiceSummary = {
   id: number;
@@ -70,6 +92,7 @@ export type ServiceSummary = {
   latest_metric?: MetricRecord | null;
   open_incidents_count: number;
   limits: ServiceLimits;
+  tags: string[];
 };
 
 export type LogRecord = {

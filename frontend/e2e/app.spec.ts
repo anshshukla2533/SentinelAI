@@ -239,3 +239,76 @@ test('share a view, write a machine runbook, and end the status page', async ({ 
   await page.reload();
   await expect(page.getByLabel('Ends on')).toHaveValue('2099-01-01T10:00');
 });
+
+test('tag services, link them, and see what an outage affects', async ({ browser, request }) => {
+  const maya = person('maya');
+  const send = await connectMachine(request, maya);
+  await send('/services/health', { service_name: 'database', running: true });
+  const { service_id: id } = await send('/services/health', { service_name: 'shop', running: true });
+  const page = await openAs(browser, maya);
+  await page.goto(`/dashboard/services/${id}`);
+  await page.getByRole('button', { name: 'Edit tags' }).click();
+  await page.getByLabel('Tags').fill('Production, payments');
+  await page.getByRole('button', { name: 'Save tags' }).click();
+  await expect(page.getByRole('list', { name: 'Tags' })).toContainText('production');
+  await page.getByRole('button', { name: 'Add dependencies' }).click();
+  await page.getByRole('checkbox', { name: /^database/ }).check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Needs' })).toBeVisible();
+
+  await page.goto('/dashboard/devices');
+  await page.getByLabel('Tag', { exact: true }).selectOption('payments');
+  await expect(page.getByRole('row', { name: /shop/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /database/ })).toHaveCount(0);
+
+  await send('/services/health', { service_name: 'database', running: false });
+  await page.goto('/dashboard/alerts');
+  await expect(page.getByText('These need it, so they may be affected:')).toBeVisible();
+  await page.locator('article').getByRole('link', { name: 'shop' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'shop' })).toBeVisible();
+});
+
+test('create an API token, use it, and revoke it', async ({ browser, request }) => {
+  const maya = person('maya');
+  await connectMachine(request, maya);
+  const page = await openAs(browser, maya);
+  await page.goto('/dashboard/settings');
+  await page.getByLabel('Token name').fill('Script');
+  await page.getByRole('button', { name: 'Create token' }).click();
+  const token = (await page.getByText(/^sk_read_[\w-]{30,}$/).textContent())!;
+  const read = () => request.get(`${API}/machines`, { headers: { Authorization: `Bearer ${token}` } });
+  expect((await (await read()).json())[0].name).toBe('Web server');
+  await page.getByRole('button', { name: 'Revoke' }).click();
+  await page.getByRole('button', { name: 'Revoke token' }).click();
+  await expect(page.getByText('Script', { exact: false }).locator('code')).toHaveCount(0);
+  expect((await read()).status()).toBe(401);
+});
+
+test('installable, and shows alerts that arrive in the background', async ({ browser }) => {
+  const page = await openAs(browser, person('maya'));
+  await page.goto('/dashboard/settings');
+  await expect(page.getByRole('button', { name: 'Turn on for this device' })).toBeVisible();
+  const cdp = await page.context().newCDPSession(page);
+  const { errors } = await cdp.send('Page.getAppManifest');
+  expect(errors).toEqual([]);
+
+  // The real push service needs the internet, so the browser is told that a message arrived.
+  const registrations: string[] = [];
+  cdp.on('ServiceWorker.workerRegistrationUpdated', (event) => registrations.push(...event.registrations.map((item) => item.registrationId)));
+  await cdp.send('ServiceWorker.enable');
+  await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; });
+  await expect.poll(() => registrations.length).toBeGreaterThan(0);
+  // This browser never allows notifications, so record what the worker asks it to show.
+  const worker = page.context().serviceWorkers()[0];
+  await worker.evaluate(() => {
+    const scope = self as unknown as { shown: unknown[]; registration: ServiceWorkerRegistration };
+    scope.shown = [];
+    scope.registration.showNotification = async (title, options) => { scope.shown.push([title, options?.body, options?.data.url]); };
+  });
+  await cdp.send('ServiceWorker.deliverPushMessage', {
+    origin: 'http://localhost:3100',
+    registrationId: registrations[0],
+    data: JSON.stringify({ title: 'web is not running', body: 'Look at it', url: '/dashboard/alerts?id=1', tag: 'incident-1' }),
+  });
+  await expect.poll(() => worker.evaluate(() => (self as unknown as { shown: unknown[] }).shown)).toEqual([['web is not running', 'Look at it', '/dashboard/alerts?id=1']]);
+});

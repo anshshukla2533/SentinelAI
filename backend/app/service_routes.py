@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .audit import record
 from .auth import get_current_user, get_db, require_admin, require_editor
 from .core.time import as_utc, utcnow
+from .dependencies import needed_by, needs
 from .incidents import ACTIVE_STATUSES, auto_resolve, in_maintenance, worst_status
 from .models import (
     Incident,
@@ -21,13 +22,21 @@ from .models import (
     Machine,
     Organization,
     Service,
+    ServiceDependency,
     StatusPage,
     UptimeCheck,
     UptimeResult,
     User,
 )
 from .offline import connection_status
-from .schemas.service import RunbookUpdate, StatusPageUpdate, UptimeCheckUpdate
+from .schemas.service import (
+    AdaptiveUpdate,
+    DependenciesUpdate,
+    RunbookUpdate,
+    StatusPageUpdate,
+    TagsUpdate,
+    UptimeCheckUpdate,
+)
 from .tenancy import get_service_or_404, machine_for_org
 from .uptime import results_since, set_service_status, summarize, uptime_percent
 
@@ -104,6 +113,75 @@ def delete_uptime_check(service_id: int, user: User = Depends(require_admin), db
     db.delete(check)
     record(db, user, f"Removed the uptime check of {service.name}")
     db.commit()
+
+
+# --- Tags, dependencies, and adaptive limits ---
+
+
+def _change_settings(db: Session, service: Service, **values) -> None:
+    """The last-seen column changes on every write, but a settings change is not a sign of life."""
+    db.execute(update(Service).where(Service.id == service.id).values(**values, last_seen_at=Service.last_seen_at))
+
+
+@router.put("/services/{service_id}/tags")
+def set_tags(
+    service_id: int, payload: TagsUpdate, user: User = Depends(require_editor), db: Session = Depends(get_db)
+):
+    service = get_service_or_404(db, service_id, user)
+    if payload.tags != (service.tags or []):
+        _change_settings(db, service, tags=payload.tags)
+        record(db, user, f"Changed the tags of {service.name}: {', '.join(payload.tags) or 'none'}")
+        db.commit()
+    return {"tags": payload.tags}
+
+
+@router.get("/services/{service_id}/dependencies")
+def get_dependencies(service_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    service = get_service_or_404(db, service_id, user)
+    return {
+        "needs": needs(db, user.workspace_id, {service.id}),
+        "needed_by": needed_by(db, user.workspace_id, {service.id}),
+    }
+
+
+@router.put("/services/{service_id}/dependencies")
+def set_dependencies(
+    service_id: int,
+    payload: DependenciesUpdate,
+    user: User = Depends(require_editor),
+    db: Session = Depends(get_db),
+):
+    service = get_service_or_404(db, service_id, user)
+    wanted = set(payload.service_ids)
+    if service.id in wanted:
+        raise HTTPException(status_code=409, detail="A service cannot depend on itself")
+    known = db.query(Service.id).filter(Service.organization_id == user.workspace_id, Service.id.in_(wanted)).count()
+    if known != len(wanted):
+        raise HTTPException(status_code=404, detail="Service not found")
+    db.execute(delete(ServiceDependency).where(ServiceDependency.service_id == service.id))
+    db.add_all(
+        ServiceDependency(organization_id=user.workspace_id, service_id=service.id, depends_on_id=item)
+        for item in sorted(wanted)
+    )
+    record(db, user, f"Changed what {service.name} depends on")
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Someone else changed this at the same time. Try again.")
+    return get_dependencies(service_id, user, db)
+
+
+@router.put("/services/{service_id}/adaptive")
+def set_adaptive(
+    service_id: int, payload: AdaptiveUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
+    service = get_service_or_404(db, service_id, user)
+    if payload.enabled != service.adaptive:
+        _change_settings(db, service, adaptive=payload.enabled)
+        record(db, user, f"Turned {'on' if payload.enabled else 'off'} adaptive limits for {service.name}")
+        db.commit()
+    return {"enabled": payload.enabled}
 
 
 # --- Runbooks ---

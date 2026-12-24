@@ -29,6 +29,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await request.post(`${API}/e2e/uptime`);
       const { slug } = await put('/status-page', { title: 'Acme status', enabled: true, services: [{ id, name: 'Website' }] });
       await send('/services/health', { service_name: 'api', running: false });
+      const { service_id: shop } = await send('/services/health', { service_name: 'shop', running: true });
+      await put(`/services/${shop}/dependencies`, { service_ids: [id] });
+      await put(`/services/${id}/tags`, { tags: ['production', 'a tag that is thirty letters x'] });
       await send('/logs', { service_name: 'api', level: 'error', message: 'connection refused' });
       await send('/analysis/run', { service_name: 'web-01' });
       const page = await openAs(browser, maya, { colorScheme, viewport: { width, height: 800 }, reducedMotion: 'reduce' });

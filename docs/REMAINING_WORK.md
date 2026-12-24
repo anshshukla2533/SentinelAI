@@ -1,6 +1,6 @@
 # SentinelAI: What Is Left
 
-**Start here when you resume work.** Last updated 2026-12-23.
+**Start here when you resume work.** Last updated 2026-12-24.
 
 All core (P0) and important (P1) items of [`PROJECT_IMPROVEMENTS.md`](../PROJECT_IMPROVEMENTS.md) are built. The older `PROJECT_ANALYSIS.md` and `IMPLEMENTATION_PLAN.md` describe the project before this work, so do not plan from them.
 
@@ -13,6 +13,7 @@ These parts are built and tested with stand-ins. They have not been confirmed wi
 - [ ] Sign in with real Clerk. First add the `email` and `email_verified` session claims (README, section 1).
 - [ ] Invite a second person, join from their account, and remove them again.
 - [ ] Send a test message to each notification channel you plan to use: email, Slack, Discord, webhook.
+- [ ] Set `SENTINEL_VAPID_PRIVATE_KEY`, turn on alerts for a real phone and a desktop browser, and send a test. The encryption is checked against the published standard, but no real push service has been used.
 - [ ] Add an uptime check for a real website and look at its certificate date. Tests use local servers.
 - [ ] Deploy to a real server and domain with [`deploy/README.md`](../deploy/README.md), and check that HTTPS works.
 - [ ] Restore a backup on that server once, before you need it.
@@ -27,15 +28,14 @@ All gaps listed earlier are done: browser tests, ownership transfer, deleting an
 
 ## 3. Optional features
 
-All P2 features of `PROJECT_IMPROVEMENTS.md` are built, including shared views, machine runbooks, and an end date for the status page.
+All P2 and P3 features of `PROJECT_IMPROVEMENTS.md` are built, except one:
 
-Not started, and worth building only if people ask for them:
+- [ ] P3-5 Checks from several regions. This needs servers in other places and a decision to serve cloud users, so there is nothing to build in this repository yet.
 
-- [ ] P3-1 Adaptive limits. Needs weeks of real history first.
-- [ ] P3-2 Tags and dependencies between services
-- [ ] P3-3 Read-only API tokens
-- [ ] P3-4 Mobile push
-- [ ] P3-5 Cloud checks
+Known limits of what was built:
+
+- Adaptive limits warn only about load that is too high, not too low, and compare by time of day, not by weekday. They need 7 days of metrics, so `SENTINEL_METRICS_RETENTION_DAYS` must stay above 7.
+- Dependencies are entered by hand. Nothing discovers them.
 
 ## 4. Where things are
 
@@ -56,6 +56,8 @@ Not started, and worth building only if people ask for them:
 | `service_routes.py`, `uptime.py` | Uptime checks, runbooks, and the public status page |
 | `runbooks.py`, `export.py` | Reading runbook steps, and the incident report |
 | `view_routes.py` | Filters shared with the workspace |
+| `access_routes.py`, `webpush.py` | API tokens, alerts on devices, and push encryption |
+| `dependencies.py`, `baseline.py` | What an incident affects, and what load is usual |
 | `audit.py`, `digest.py` | The activity log and daily summaries |
 | `limits.py` | Request rate and size limits. Not alert limits. |
 
@@ -72,6 +74,7 @@ Not started, and worth building only if people ask for them:
 - `/public/status/{slug}` is the only route without sign-in. Never add names, logs, or notes to it that an admin did not publish.
 - Anything that calls an address typed by a user must refuse private networks, as `uptime.py` does.
 - Load the app only through the tests or with your own `.env` on purpose: importing `app.main` runs the migrations.
+- API tokens can read only the routes in `API_TOKEN_ROUTES` (`auth.py`). Add a route there only if every script may see it.
 - Agent routes must keep accepting old agents, because people update them late.
 
 ## 6. Checks before each commit

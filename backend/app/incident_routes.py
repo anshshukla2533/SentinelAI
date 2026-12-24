@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from .auth import get_current_user, get_db, require_editor
 from .core.time import utcnow
+from .dependencies import around_incident
 from .export import incident_markdown
 from .incidents import add_event
 from .models import AnalysisReport, Incident, IncidentEvent, LogEntry, Machine, Metric, Service, User
@@ -147,6 +148,7 @@ def load_context(db: Session, incident: Incident, current_user: User, window_min
         ),
         "runbook": runbook,
         "steps": steps_of(runbook),
+        **around_incident(db, incident),
         "on_status_page": bool(service and service.public_name),
     }
 

@@ -18,6 +18,8 @@ for key in (
     "SENTINEL_SMTP_PASSWORD",
 ):
     os.environ.pop(key, None)
+os.environ["SENTINEL_VAPID_PRIVATE_KEY"] = ""
+os.environ["SENTINEL_VAPID_CONTACT"] = ""
 os.environ["SENTINEL_SMTP_PORT"] = "587"
 os.environ["SENTINEL_SMTP_TIMEOUT"] = "10"
 os.environ["SENTINEL_METRICS_RETENTION_DAYS"] = "14"

@@ -9,6 +9,8 @@ import { createMaintenanceWindow, endMaintenanceWindow } from '../../services/ma
 import { createChannel, deleteChannel, testChannel, updateChannel, type ChannelInput } from '../../services/notifications';
 import type { ChannelRecord, MaintenanceRecord } from '../../types';
 import { useWorkspace } from '../../workspace';
+import { ApiTokens } from './ApiTokens';
+import { DeviceAlerts } from './DeviceAlerts';
 import { StatusPageSettings } from './StatusPageSettings';
 import { WorkspaceSettings } from './WorkspaceSettings';
 
@@ -180,8 +182,10 @@ export function SettingsPage() {
     <div className="max-w-4xl space-y-6">
       <PageHeader title="Settings" description={canManage ? undefined : 'You can view these settings. Workspace admins can change them.'} />
       <NotificationSettings />
+      <DeviceAlerts />
       <MaintenanceSettings />
       <StatusPageSettings />
+      {canManage ? <ApiTokens /> : null}
       <WorkspaceSettings />
       <Panel title="Account">
         <p>Signed in as <strong className="break-all">{user?.email}</strong></p>

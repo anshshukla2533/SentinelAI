@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 
 from .analysis import analysis_response, build_analysis_report, calculate_service_status, save_report
 from .auth import get_agent_machine, get_agent_user, get_db
+from .baseline import baseline_for, unusual_reasons
+from .core.time import utcnow
 from .incidents import auto_resolve, raise_incident, worst_status
 from .models import Incident, LogEntry, Machine, Metric, User
 from .notifications import deliver_pending
@@ -199,6 +201,10 @@ def run_analysis(
     )
 
     service = get_service_by_identity(db, agent_user, request.service_name, agent_machine)
+    unusual = []
+    if service is not None and service.adaptive:
+        now = utcnow()
+        unusual = unusual_reasons(baseline_for(db, service, now), metrics, now)
     analysis = build_analysis_report(
         request.service_name,
         request.hostname,
@@ -206,6 +212,7 @@ def run_analysis(
         logs,
         open_incidents,
         thresholds_for(service),
+        unusual,
     )
     report = save_report(db, agent_user.id, agent_machine, analysis, request.notification_target)
 

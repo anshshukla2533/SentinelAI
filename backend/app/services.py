@@ -112,4 +112,5 @@ def serialize_service_summary(
         "latest_metric": serialize_metric(latest_metric),
         "open_incidents_count": open_incidents_count,
         "limits": thresholds_for(service)._asdict(),
+        "tags": service.tags or [],
     }

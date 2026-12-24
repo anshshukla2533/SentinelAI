@@ -2,7 +2,8 @@ from datetime import timedelta
 
 import pytest
 
-from app import digest, notifications, uptime
+from app import digest, notifications, uptime, webpush
+from app.core import config
 from app.core.time import as_utc, utcnow
 from app.database import Base, SessionLocal
 from app.machine_routes import current_agent_version
@@ -49,7 +50,7 @@ def test_transferred_workspace_stays_transferred(client, user_factory, join):
     assert client.get("/machines", headers=outside).status_code == 403
 
 
-def test_create_and_delete_workspace(client, user_factory, machine_factory, join):
+def test_create_and_delete_workspace(client, user_factory, machine_factory, join, monkeypatch):
     owner, member, neighbour = user_factory(), user_factory(), user_factory()
     kept = machine_factory(neighbour, activate=True)
     fail_service(client, kept)
@@ -77,6 +78,16 @@ def test_create_and_delete_workspace(client, user_factory, machine_factory, join
     assert client.post("/maintenance-windows", json=window, headers=headers).status_code == 201
     view = {"path": "/dashboard/logs", "name": "Errors", "search": "level=error"}
     assert client.post("/views", json=view, headers=headers).status_code == 201
+    assert client.post("/api-tokens", json={"name": "t"}, headers=headers).status_code == 201
+    other_id = client.post("/services/health", json={"service_name": "z", "running": True}, headers=agent["headers"]).json()["service_id"]
+    needs = {"service_ids": [other_id]}
+    assert client.put(f"/services/{service_id}/dependencies", json=needs, headers=headers).status_code == 200
+    vapid = webpush.private_key(webpush.b64encode((7).to_bytes(32, "big")))
+    keys = {"p256dh": webpush.b64encode(webpush.public_bytes(vapid)), "auth": webpush.b64encode(b"0" * 16)}
+    monkeypatch.setattr(config, "VAPID_PRIVATE_KEY", "set")
+    device = {"endpoint": "https://push.example.com/x", "keys": keys, "label": "Phone"}
+    assert client.post("/push/devices", json=device, headers=headers).status_code == 201
+    monkeypatch.setattr(config, "VAPID_PRIVATE_KEY", "")
 
     def rows():
         with SessionLocal() as db:

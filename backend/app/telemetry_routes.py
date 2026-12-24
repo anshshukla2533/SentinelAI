@@ -10,7 +10,8 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from .audit import record
 from .auth import get_current_user, get_db, require_admin, require_editor
-from .core.time import as_utc
+from .baseline import baseline_for, describe
+from .core.time import as_utc, utcnow
 from .models import AnalysisReport, Incident, LogEntry, Machine, Metric, Service, User
 from .schemas import ServiceLimitsUpdate
 from .schemas.log import LOG_LEVELS
@@ -153,6 +154,7 @@ def get_service(
         **serialize_service_summary(service, latest_metric, open_count, db.get(Machine, service.machine_id)),
         "default_limits": DEFAULTS._asdict(),
         "runbook": service.runbook,
+        "adaptive": {"enabled": service.adaptive, **describe(baseline_for(db, service, utcnow()))} if latest_metric else None,
     }
 
 

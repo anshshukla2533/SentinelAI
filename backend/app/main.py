@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from .access_routes import router as access_router
 from .auth import get_current_user, serialize_user
 from .core import config
 from .core.config import ALLOWED_ORIGINS, CLEANUP_ON_STARTUP, LOG_LEVEL, validate_config
@@ -82,6 +83,7 @@ for router in (
     telemetry_router,
     service_router,
     view_router,
+    access_router,
 ):
     app.include_router(router)
 # Registered before CORS so that rejected requests still carry CORS headers.

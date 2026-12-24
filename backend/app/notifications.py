@@ -9,22 +9,31 @@ import urllib.error
 import urllib.request
 from datetime import timedelta
 from email.message import EmailMessage
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
-from sqlalchemy import or_, update
+from sqlalchemy import delete, or_, update
 from sqlalchemy.orm import Session
 
 from .core import config
 from .core.time import utcnow
 from .database import SessionLocal
-from .models import AnalysisReport, Incident, IncidentEvent, NotificationChannel, NotificationEvent
+from .models import (
+    AnalysisReport,
+    Incident,
+    IncidentEvent,
+    NotificationChannel,
+    NotificationEvent,
+    PushSubscription,
+)
 from .runbooks import runbook_for
+from .webpush import encrypt, headers_for
 
 logger = logging.getLogger("sentinel.notifications")
 
 CHANNEL_TYPES = {"email", "webhook", "slack", "discord"}
 EVENT_TYPES = ("opened", "escalated", "acknowledged", "resolved")
+PUSH_EVENTS = {"opened", "escalated", "resolved"}
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 MAX_ATTEMPTS = 5
 LEASE_SECONDS = 120
@@ -33,9 +42,10 @@ SEND_TIMEOUT_SECONDS = 10
 
 
 class DeliveryError(Exception):
-    def __init__(self, message: str, retry: bool = True):
+    def __init__(self, message: str, retry: bool = True, status: int | None = None):
         super().__init__(message)
         self.retry = retry
+        self.status = status
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -79,23 +89,35 @@ def _reject_private_host(url: str) -> None:
         raise DeliveryError("Webhook host resolves to a private address", retry=False)
 
 
-def _post_json(url: str, body: dict) -> None:
+def _post(url: str, data: bytes, headers: dict) -> None:
     _reject_private_host(url)
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": "SentinelAI"},
-        method="POST",
-    )
+    request = urllib.request.Request(url, data=data, headers={**headers, "User-Agent": "SentinelAI"}, method="POST")
     try:
         with urllib.request.build_opener(_NoRedirect).open(request, timeout=SEND_TIMEOUT_SECONDS):
             return
     except urllib.error.HTTPError as error:
         # 4xx will not fix itself, except for timeouts and rate limits.
         retry = error.code >= 500 or error.code in {408, 429}
-        raise DeliveryError(f"Webhook returned HTTP {error.code}", retry=retry)
+        raise DeliveryError(f"Webhook returned HTTP {error.code}", retry=retry, status=error.code)
     except (OSError, ValueError):
         raise DeliveryError("Webhook could not be reached")
+
+
+def _post_json(url: str, body: dict) -> None:
+    _post(url, json.dumps(body).encode("utf-8"), {"Content-Type": "application/json"})
+
+
+def _send_push(device: dict, payload: dict) -> None:
+    if not config.VAPID_PRIVATE_KEY:
+        raise DeliveryError("Push alerts are not set up on this server", retry=False)
+    message = {
+        "title": payload["title"][:200],
+        "body": payload["message"][:300],
+        "url": payload.get("url", "/dashboard"),
+        "tag": payload.get("tag"),
+    }
+    data = encrypt(json.dumps(message).encode("utf-8"), device["p256dh"], device["auth"])
+    _post(device["endpoint"], data, headers_for(device["endpoint"], config.VAPID_PRIVATE_KEY, config.VAPID_CONTACT))
 
 
 def send_email(target: str, subject: str, body: str) -> None:
@@ -205,6 +227,21 @@ def enqueue_incident(
             channel_id=channel.id,
             incident_id=incident.id,
         )
+    if event_type in PUSH_EVENTS and config.VAPID_PRIVATE_KEY:
+        query = urlencode({"id": incident.id, "workspace": incident.organization_id})
+        link = {"url": f"/dashboard/alerts?{query}", "tag": f"incident-{incident.id}"}
+        devices = db.query(PushSubscription).filter(PushSubscription.organization_id == incident.organization_id)
+        for device in devices:
+            if rank >= SEVERITY_RANK[device.min_severity]:
+                _add(
+                    db,
+                    f"event-{event.id}-push-{device.id}",
+                    {**payload, **link},
+                    event_type,
+                    incident.organization_id,
+                    push_subscription_id=device.id,
+                    incident_id=incident.id,
+                )
     if email_target:
         _add(
             db,
@@ -234,9 +271,22 @@ def enqueue_test(db: Session, channel: NotificationChannel) -> str:
     return key
 
 
+def enqueue_push_test(db: Session, device: PushSubscription) -> str:
+    key = f"test-{uuid4().hex}"
+    payload = {"event": "test", "title": "SentinelAI test alert", "message": f"{device.label} gets alerts."}
+    _add(db, key, payload, "test", device.organization_id, push_subscription_id=device.id)
+    return key
+
+
 def _deliver_one(db: Session, event: NotificationEvent) -> bool:
     try:
-        if event.channel_id is not None:
+        if event.push_subscription_id is not None:
+            device = db.get(PushSubscription, event.push_subscription_id)
+            if device is None:
+                raise DeliveryError("Device was removed", retry=False)
+            channel_type = "push"
+            destination = {"endpoint": device.endpoint, "p256dh": device.p256dh, "auth": device.auth}
+        elif event.channel_id is not None:
             channel = db.get(NotificationChannel, event.channel_id)
             if channel is None:
                 raise DeliveryError("Channel was deleted", retry=False)
@@ -248,10 +298,19 @@ def _deliver_one(db: Session, event: NotificationEvent) -> bool:
         payload = json.loads(event.payload)
         # Do not hold a database transaction open during network calls.
         db.commit()
-        _send(channel_type, destination, payload)
+        if channel_type == "push":
+            _send_push(destination, payload)
+        else:
+            _send(channel_type, destination, payload)
         event.state, event.error, event.sent_at = "sent", None, utcnow()
     except DeliveryError as error:
         event.error = str(error)[:500]
+        if event.push_subscription_id is not None:
+            event.error = event.error.replace("Webhook", "Push service")
+            if error.status in {404, 410}:
+                # The person blocked alerts or removed the app in their browser.
+                event.error = "This device no longer accepts alerts, so it was removed"
+                db.execute(delete(PushSubscription).where(PushSubscription.id == event.push_subscription_id))
         # Test messages report their result immediately instead of retrying later.
         if error.retry and event.attempts < MAX_ATTEMPTS and event.event_type != "test":
             event.state = "pending"
